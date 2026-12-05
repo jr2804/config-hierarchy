@@ -10,94 +10,59 @@
 </p>
 <!-- markdownlint-enable MD033 -->
 
----
+This is the pattern mise, Cargo and many developer tools use: project files first,
+then a project `config.toml` with `conf.d` drop-ins, then the same under the home
+directory. The library finds the files, parses them, and merges their tables while
+keeping the origin of every definition.
 
-## Quick Start
+## Install
 
 ```bash
-# Clone and set up
-git clone https://github.com/jr2804/config-hierarchy.git
-cd config-hierarchy
-mise dev
+uv add config-hierarchy
+# or
+pip install config-hierarchy
 ```
 
 ## Usage
 
-### Running Tests
+```python
+from pathlib import Path
 
-```bash
-mise test
-# or
-uv run pytest
+from config_hierarchy import Hierarchy, load
+
+hierarchy = Hierarchy(
+    project_dir=Path(".config") / "myapp",
+    home_dir=Path(".config") / "myapp",
+    project_files=("myapp.local.toml",),
+)
+
+paths = hierarchy.discover(cwd=Path.cwd(), home=Path.home())  # closest first
+merged = load(paths)
+
+groups, duplicates = merged.tables("groups")      # first definition kept
+skillset, overridden = merged.single("skillset")  # closest definition wins
 ```
 
-### Code Quality
+- `Hierarchy.discover()` returns the files that exist, in precedence order.
+- `Hierarchy.expand()` expands explicit files or directories (`config.toml`,
+  sibling `*.toml`, then `conf.d/*.toml`).
+- `MergedConfig.tables()` merges named tables and reports duplicates with both
+  origins instead of silently overriding them.
+- `MergedConfig.single()` returns the highest-precedence table plus every
+  overridden definition.
 
-```bash
-mise lint       # ruff + ty + codespell
-mise format     # ruff format + isort
-mise all        # test + lint + format in one pass
-mise bump       # bump pyproject bounds, then uv sync -U for all groups/extras
-```
+Errors (unreadable file, invalid TOML, wrong shape, missing path) raise
+`HierarchyError` with the path in the message. Policy — which sections exist,
+what their keys mean, whether duplicates are fatal — stays in the caller.
 
 ## Development
 
-### Pre-commit Hooks
-
 ```bash
-pre-commit install
-pre-commit run --all-files
+mise dev        # install dependencies
+mise test       # pytest with the 100 % coverage gate
+mise lint       # ruff + ty + codespell
+mise docs-build # build the documentation site
 ```
-
-### Documentation
-
-```bash
-mise docs-serve          # live preview at http://localhost:8000
-mise docs-build          # build static site to site/
-```
-
-## CI/CD
-
-GitHub Actions runs on every push and PR:
-
-| Workflow | Triggers | Jobs |
-|----------|----------|------|
-| **CI** (`ci.yml`) | push, PR to main | test matrix (3.13, 3.14) + lint + type-check |
-| **Release** (`release.yml`) | tag `v*` | build + publish to PyPI |
-
-## Project Structure
-
-```text
-config-hierarchy/
-├── .config/mise/               # mise task definitions
-├── .github/workflows/          # CI + release workflows
-├── docs/                       # MkDocs documentation
-├── src/config_hierarchy/     # Source package
-│   ├── __init__.py
-│   ├── __about__.py
-├── tests/                      # Test suite
-├── .copier-answers.yml         # Template version tracking
-├── pyproject.toml              # uv + hatch + pytest config
-├── ruff.toml                   # Linter + formatter config
-├── ty.toml                     # Type checker config
-├── TOOLS.md                    # Tool usage notes
-└── README.md
-```
-
-## Tech Stack
-
-| Layer | Tool | Purpose |
-|-------|------|---------|
-| Package manager | [uv](https://docs.astral.sh/uv/) | Fast installs, deterministic lockfile |
-| Task runner | [mise](https://mise.jdx.dev/) | DAG-based tasks, tool version management |
-| Linter + formatter | [ruff](https://docs.astral.sh/ruff/) | Single-binary code quality |
-| Type checker | [ty](https://github.com/google/ty) | Strict type checking |
-| Testing | [pytest](https://pytest.org/) | Test framework with 100% coverage gate |
-| Spell check | [codespell](https://github.com/codespell-project/codespell) | Code and doc spell checking |
-| Documentation | [Zensical](https://github.com/zensical/zensical) | MkDocs Material with executable examples |
-| Versioning | [uv-dynamic-versioning](https://github.com/ninoseki/uv-dynamic-versioning) | Git tag-based versioning |
-| Hooks | [pre-commit](https://pre-commit.com/) | Automated quality gate |
-| CI/CD | GitHub Actions | Test matrix + PyPI release |
 
 ## License
 

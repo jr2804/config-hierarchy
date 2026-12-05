@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-
 import config_hierarchy
 from config_hierarchy import __about__
-
 
 
 def test_package_exposes_version() -> None:
