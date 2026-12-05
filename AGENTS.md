@@ -92,7 +92,21 @@ change. Summary:
 
 _Always-injected_ — keep minimal. Everything else → `.agents/` files.
 
-[Fill with 5–10 essential, frequently-broken rules specific to this project.]
+1. **The library is dependency-free.** Runtime code uses only the standard library;
+   a new dependency needs a decision recorded in `.agents/HISTORY.md`.
+2. **Order is the contract.** `discover()` returns files closest-first, `expand()`
+   keeps the caller's order, `tables()` keeps the first definition, `single()` the
+   closest one. Never sort or reorder silently.
+3. **Policy stays outside.** The library knows files and tables, never sections such
+   as `groups` or `skillset`; those belong to the caller.
+4. **Errors carry the path.** Every `HierarchyError` names the file (or missing path)
+   it came from.
+5. **100 % coverage is the gate.** `mise test` fails below 100 %; a focused run needs
+   `--no-cov`.
+6. **Windows fixtures use `newline="\n"`.** CRLF breaks the exact-content asserts.
+7. **Python 3.14 is the floor.** Go through `uv`/`mise`, not the system interpreter.
+8. **Versions come from git tags.** The release workflow computes Calver `YYYY.MM.N`;
+   there is no version field in the repo.
 
 ## Child DOX Index
 

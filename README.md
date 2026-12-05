@@ -61,7 +61,7 @@ what their keys mean, whether duplicates are fatal — stays in the caller.
 mise dev        # install dependencies
 mise test       # pytest with the 100 % coverage gate
 mise lint       # ruff + ty + codespell
-mise docs-build # build the documentation site
+mise docs       # build the documentation site
 ```
 
 ## License

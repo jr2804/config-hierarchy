@@ -13,7 +13,7 @@ Kept compact — agents hallucinate less when they know where definitions live.
 
 | What                   | Where                                                           | Key names                                       |
 | ---------------------- | --------------------------------------------------------------- | ----------------------------------------------- |
-| Package source root    | `src/config_hierarchy/`  | `__init__.py`, `__about__.py` (version)         |
+| Package source root    | `src/config_hierarchy/`  | `__init__.py` (public API), `__about__.py` (version), `discovery.py`, `loading.py`, `errors.py` |
 | Test suite             | `tests/`                                                        | `test_*.py`, `conftest.py`                      |
 | Project metadata       | `pyproject.toml`                                                | `[project]`, `[tool.pytest.ini_options]`        |
 | Linter/formatter       | `ruff.toml`                                                     | Ruff rule selection, line length                |

@@ -27,12 +27,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
     - name: Checkout
-      uses: actions/checkout@v5
+      uses: actions/checkout@v7
       with:
         fetch-depth: 0
         fetch-tags: true
     - name: Setup Python
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: "3.14"
     - name: Setup uv
@@ -41,7 +41,7 @@ jobs:
         enable-cache: true
         cache-dependency-glob: pyproject.toml
     - name: Setup mise
-      uses: jdx/mise-action@v2
+      uses: jdx/mise-action@v5
       with:
         install: true
     - name: Install dependencies
@@ -49,9 +49,9 @@ jobs:
     - name: Build documentation site
       run: mise docs
     - name: Setup Pages
-      uses: actions/configure-pages@v5
+      uses: actions/configure-pages@v6
     - name: Upload artifact
-      uses: actions/upload-pages-artifact@v3
+      uses: actions/upload-pages-artifact@v5
       with:
         path: site/
     - id: deployment

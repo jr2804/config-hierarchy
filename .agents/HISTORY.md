@@ -8,6 +8,7 @@ Acts as simple long-term memory for the project.
 | Date       | Decision   | Rationale   | Git ref          |
 | ---------- | ---------- | ----------- | ---------------- |
 | YYYY-MM-DD | [describe] | [why]       | [commit hash/tag] |
+| 2026-12-05 | Extracted from skillsets-mcp into a standalone copier-uv-plus project (no CLI, Calver releases) | The hierarchy is generic and publishable on its own; skillsets-mcp keeps a workspace copy until the PyPI package exists | pending |
 
 ## Guidance
 
