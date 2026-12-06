@@ -19,6 +19,13 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 
 create_exception!(_native, NativeError, PyException);
+// A placeholder refers to a variable that is not set. It carries the name of
+// the variable and the file that used it, so a caller can report both without
+// parsing the message.
+create_exception!(_native, NativeUnresolvedVariable, NativeError);
+// A file has a format the library does not support. It carries the extension
+// that was found and the file.
+create_exception!(_native, NativeUnsupportedFormat, NativeError);
 
 /// `Py<PyAny>` lost its `Clone` impl in `PyO3` 0.30; acquire the GIL explicitly
 /// when the merge algorithm clones a value.
@@ -112,8 +119,39 @@ impl TableAccess for PyAccess<'_> {
     }
 }
 
+/// Turn a core error into the Python exception that carries its details.
+///
+/// The errors a caller has to branch on get their own type and their
+/// attributes; the rest keep the generic one.
 fn native_error(error: config_hierarchy::Error) -> PyErr {
-    NativeError::new_err(error.to_string())
+    match error {
+        config_hierarchy::Error::UnresolvedVariable { path, name } => {
+            let message = format!("{}: {name} is not set", path.display());
+            let file = path.to_string_lossy().to_string();
+            let error = NativeUnresolvedVariable::new_err(message);
+            Python::attach(|py| {
+                let value = error.value(py);
+                value.setattr("variable", name).ok();
+                value.setattr("path", &file).ok();
+            });
+            error
+        }
+        config_hierarchy::Error::UnsupportedFormat { path, extension } => {
+            let message = format!(
+                "{}: unsupported config format '{extension}'; only TOML is supported",
+                path.display()
+            );
+            let file = path.to_string_lossy().to_string();
+            let error = NativeUnsupportedFormat::new_err(message);
+            Python::attach(|py| {
+                let value = error.value(py);
+                value.setattr("extension", extension).ok();
+                value.setattr("path", &file).ok();
+            });
+            error
+        }
+        other => NativeError::new_err(other.to_string()),
+    }
 }
 
 #[pyfunction]
@@ -437,6 +475,14 @@ fn resolve_paths(
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("NativeError", module.py().get_type::<NativeError>())?;
+    module.add(
+        "NativeUnresolvedVariable",
+        module.py().get_type::<NativeUnresolvedVariable>(),
+    )?;
+    module.add(
+        "NativeUnsupportedFormat",
+        module.py().get_type::<NativeUnsupportedFormat>(),
+    )?;
     module.add_function(wrap_pyfunction!(discover, module)?)?;
     module.add_function(wrap_pyfunction!(locations, module)?)?;
     module.add_function(wrap_pyfunction!(expand, module)?)?;

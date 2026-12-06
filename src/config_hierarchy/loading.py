@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from . import _native
-from .errors import HierarchyError
+from .errors import translate
 
 
 @dataclass(frozen=True)
@@ -126,7 +126,7 @@ class MergedConfig:
         try:
             entries, duplicates = _native.tables([(config.path, config.data) for config in self.files], key)
         except _native.NativeError as exc:
-            raise HierarchyError(str(exc)) from exc
+            raise translate(exc) from exc
         merged = {name: TableEntry(name=name, body=body, path=path) for name, body, path in entries}
         reported = tuple(
             Duplicate(
@@ -143,7 +143,7 @@ class MergedConfig:
         try:
             selected, overridden = _native.single([(config.path, config.data) for config in self.files], key)
         except _native.NativeError as exc:
-            raise HierarchyError(str(exc)) from exc
+            raise translate(exc) from exc
         closest = SingleEntry(body=selected[0], path=selected[1]) if selected is not None else None
         rest = tuple(SingleEntry(body=body, path=path) for body, path in overridden)
         return closest, rest
@@ -196,5 +196,5 @@ def load(
     try:
         native_files = _native.load(list(paths), interpolate, values, strict)
     except _native.NativeError as exc:
-        raise HierarchyError(str(exc)) from exc
+        raise translate(exc) from exc
     return MergedConfig(files=tuple(ConfigFile(path=path, data=data) for path, data in native_files))

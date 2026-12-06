@@ -137,8 +137,12 @@ for setting in overlay.settings:
   against the file that declared them.
 
 Errors (unreadable file, invalid TOML, wrong shape, missing path) raise
-`HierarchyError` with the path in the message. Policy — which sections exist, what
-their keys mean, whether duplicates are fatal — stays in the caller.
+`HierarchyError` with the path in the message. Two of them have their own type,
+so a caller can branch on them without reading the message:
+`UnresolvedVariableError` carries the name of the variable and the file, and
+`UnsupportedFormatError` carries the extension and the file. Both are
+`HierarchyError` subclasses. Policy — which sections exist, what their keys
+mean, whether duplicates are fatal — stays in the caller.
 
 ## Doctor CLI
 

@@ -9,6 +9,14 @@ type StrPath = str | PathLike[str]
 
 class NativeError(Exception): ...
 
+class NativeUnresolvedVariable(NativeError):
+    variable: str
+    path: str
+
+class NativeUnsupportedFormat(NativeError):
+    extension: str
+    path: str
+
 def discover(
     project_dir: StrPath,
     user_dir: StrPath,

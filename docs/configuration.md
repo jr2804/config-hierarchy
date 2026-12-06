@@ -136,6 +136,17 @@ is read, so a YAML file reports the format instead of a TOML parse error:
 /path/c.yaml: unsupported config format '.yaml'; only TOML is supported
 ```
 
+The errors a caller has to branch on have their own type, so the details are
+readable without parsing the message:
+
+| Error                     | Carries                    |
+| ------------------------ | -------------------------- |
+| `UnresolvedVariableError` | the variable and the file  |
+| `UnsupportedFormatError`  | the extension and the file |
+
+Both are `HierarchyError` subclasses, so `except HierarchyError` still catches
+everything the library raises.
+
 ### Environment variables
 
 A string value may reference an environment variable:

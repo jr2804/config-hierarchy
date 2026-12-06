@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from config_hierarchy import HierarchyError, MergedConfig, load
+from config_hierarchy import (
+    HierarchyError,
+    MergedConfig,
+    UnresolvedVariableError,
+    UnsupportedFormatError,
+    load,
+)
 
 
 def test_load_keeps_order(tmp_path: Path) -> None:
@@ -93,6 +99,29 @@ def test_interpolation_is_strict_by_default(tmp_path: Path) -> None:
         load([path], interpolate=True, env={})
     lenient = load([path], interpolate=True, env={}, strict=False)
     assert lenient.files[0].data["x"] == "${MISSING}"
+
+
+def test_an_unset_variable_has_its_own_error(tmp_path: Path) -> None:
+    path = write(tmp_path / "a.toml", "x = '${MISSING}'\n")
+    with pytest.raises(UnresolvedVariableError) as caught:
+        load([path], interpolate=True, env={})
+
+    error = caught.value
+    assert error.variable == "MISSING"
+    assert error.path == path
+    assert "MISSING is not set" in str(error)
+    assert isinstance(error, HierarchyError)
+
+
+def test_an_unsupported_format_has_its_own_error(tmp_path: Path) -> None:
+    yaml = write(tmp_path / "c.yaml", "crawl:\n")
+    with pytest.raises(UnsupportedFormatError) as caught:
+        load([yaml])
+
+    error = caught.value
+    assert error.extension == ".yaml"
+    assert error.path == yaml
+    assert isinstance(error, HierarchyError)
 
 
 def test_values_are_verbatim_without_interpolation(tmp_path: Path) -> None:
