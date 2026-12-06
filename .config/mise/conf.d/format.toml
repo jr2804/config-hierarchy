@@ -1,9 +1,10 @@
 [tasks.format]
-description = "Format code (ruff, isort, pyreorder)"
+description = "Format code (ruff, isort, pyreorder, rustfmt)"
 run = [
 	"pyreorder run src/ tests/ scripts/ --config .config/pyreorder.toml",
 	"ruff format src/ tests/",
 	"ruff check src/ tests/ --select I --fix",
+	"cargo fmt --all",
 ]
 
 [tasks.format-md]

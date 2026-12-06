@@ -10,6 +10,3 @@ def test_package_exposes_version() -> None:
     """Importing the package and its metadata module must work."""
     assert config_hierarchy.__version__
     assert __about__.__title__ == "config_hierarchy"
-
-
-

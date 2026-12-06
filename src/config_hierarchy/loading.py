@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import _native
 from .errors import HierarchyError
 
 
@@ -46,6 +46,32 @@ class SingleEntry:
 
 
 @dataclass(frozen=True)
+class Overridden:
+    """One definition that lost to a higher-precedence one."""
+
+    value: Any
+    path: Path
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One value in the merged configuration and where it came from."""
+
+    key: str
+    value: Any
+    path: Path
+    overridden: tuple[Overridden, ...]
+
+
+@dataclass(frozen=True)
+class Overlay:
+    """The deep-merged configuration plus the provenance of every value."""
+
+    data: Mapping[str, Any]
+    settings: tuple[Setting, ...]
+
+
+@dataclass(frozen=True)
 class MergedConfig:
     """Every configuration file in precedence order (closest first)."""
 
@@ -53,55 +79,56 @@ class MergedConfig:
 
     def tables(self, key: str) -> tuple[dict[str, TableEntry], tuple[Duplicate, ...]]:
         """Named tables from every file; duplicates are reported, never silently overridden."""
-        merged: dict[str, TableEntry] = {}
-        duplicates: list[Duplicate] = []
-        for config in self.files:
-            for name, body in _section(config, key).items():
-                if not isinstance(body, dict):
-                    raise HierarchyError(f"{config.path}: {key}.{name} must be a table")
-                entry = TableEntry(name=name, body=body, path=config.path)
-                if name in merged:
-                    duplicates.append(Duplicate(name=name, kept=merged[name], dropped=entry))
-                else:
-                    merged[name] = entry
-        return merged, tuple(duplicates)
+        try:
+            entries, duplicates = _native.tables([(config.path, config.data) for config in self.files], key)
+        except _native.NativeError as exc:
+            raise HierarchyError(str(exc)) from exc
+        merged = {name: TableEntry(name=name, body=body, path=path) for name, body, path in entries}
+        reported = tuple(
+            Duplicate(
+                name=name,
+                kept=TableEntry(name=name, body=kept_body, path=kept_path),
+                dropped=TableEntry(name=name, body=dropped_body, path=dropped_path),
+            )
+            for name, (kept_body, kept_path), (dropped_body, dropped_path) in duplicates
+        )
+        return merged, reported
 
     def single(self, key: str) -> tuple[SingleEntry | None, tuple[SingleEntry, ...]]:
         """The closest definition of a single table, plus every overridden definition."""
-        selected: SingleEntry | None = None
-        overridden: list[SingleEntry] = []
-        for config in self.files:
-            if key not in config.data:
-                continue
-            body = config.data[key]
-            if not isinstance(body, dict):
-                raise HierarchyError(f"{config.path}: [{key}] must be a table")
-            entry = SingleEntry(body=body, path=config.path)
-            if selected is None:
-                selected = entry
-            else:
-                overridden.append(entry)
-        return selected, tuple(overridden)
+        try:
+            selected, overridden = _native.single([(config.path, config.data) for config in self.files], key)
+        except _native.NativeError as exc:
+            raise HierarchyError(str(exc)) from exc
+        closest = SingleEntry(body=selected[0], path=selected[1]) if selected is not None else None
+        rest = tuple(SingleEntry(body=body, path=path) for body, path in overridden)
+        return closest, rest
+
+    def overlay(self) -> Overlay:
+        """Deep-merge every file, closest first, and report where each value came from.
+
+        Tables merge key by key; for anything else the closest definition wins and every
+        later one is reported in `Setting.overridden`.
+        """
+        data, settings = _native.overlay([(config.path, config.data) for config in self.files])
+        return Overlay(
+            data=data,
+            settings=tuple(
+                Setting(
+                    key=key,
+                    value=value,
+                    path=path,
+                    overridden=tuple(Overridden(value=overridden_value, path=overridden_path) for overridden_value, overridden_path in overridden),
+                )
+                for key, value, path, overridden in settings
+            ),
+        )
 
 
 def load(paths: Sequence[Path]) -> MergedConfig:
     """Read every TOML file, keeping the order it was given in."""
-    files: list[ConfigFile] = []
-    for path in paths:
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError as exc:
-            raise HierarchyError(f"cannot read {path}: {exc}") from exc
-        try:
-            data = tomllib.loads(text)
-        except tomllib.TOMLDecodeError as exc:
-            raise HierarchyError(f"{path}: {exc}") from exc
-        files.append(ConfigFile(path=path, data=data))
-    return MergedConfig(files=tuple(files))
-
-
-def _section(config: ConfigFile, key: str) -> Mapping[str, Any]:
-    value = config.data.get(key, {})
-    if not isinstance(value, dict):
-        raise HierarchyError(f"{config.path}: [{key}] must be a table")
-    return value
+    try:
+        native_files = _native.load(list(paths))
+    except _native.NativeError as exc:
+        raise HierarchyError(str(exc)) from exc
+    return MergedConfig(files=tuple(ConfigFile(path=path, data=data) for path, data in native_files))

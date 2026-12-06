@@ -2,6 +2,10 @@
 description = "Install development dependencies"
 run = "uv sync -U --dev --all-extras --all-groups"
 
+[tasks.build]
+description = "Build and install the native extension"
+run = "uv run maturin develop"
+
 [tasks.bump]
 description = "Bump dependency bounds and upgrade all dependency groups"
 run = [

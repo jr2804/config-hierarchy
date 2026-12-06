@@ -1,0 +1,660 @@
+//! Read configuration files and merge their tables, keeping provenance.
+
+use std::path::{Path, PathBuf};
+
+use indexmap::IndexMap;
+
+use crate::error::Error;
+
+/// One parsed configuration file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConfigFile<T> {
+    /// Path the data came from.
+    pub path: PathBuf,
+    /// Parsed table.
+    pub data: T,
+}
+
+/// One named table and the file that defined it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableEntry<V> {
+    /// Table name.
+    pub name: String,
+    /// Table body.
+    pub body: V,
+    /// File that defined the table.
+    pub path: PathBuf,
+}
+
+/// A named table defined more than once; the first definition is kept.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Duplicate<V> {
+    /// Table name.
+    pub name: String,
+    /// Definition that was kept.
+    pub kept: TableEntry<V>,
+    /// Definition that was dropped.
+    pub dropped: TableEntry<V>,
+}
+
+/// One definition that lost to a higher-precedence one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Overridden<V> {
+    /// Value that was dropped.
+    pub value: V,
+    /// File that defined it.
+    pub path: PathBuf,
+}
+
+/// One value in the merged configuration and where it came from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Setting<V> {
+    /// Dotted key path, such as `tools.node`.
+    pub key: String,
+    /// Winning value.
+    pub value: V,
+    /// File that defined the winning value.
+    pub path: PathBuf,
+    /// Lower-precedence definitions, in the order they were dropped.
+    pub overridden: Vec<Overridden<V>>,
+}
+
+/// The deep-merged configuration plus the provenance of every value.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Overlay<T, V> {
+    /// Merged table; the closest file wins for every key.
+    pub table: T,
+    /// Every value that was set or overridden, in first-appearance order.
+    pub settings: Vec<Setting<V>>,
+}
+
+/// A single table and the file that defined it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SingleEntry<V> {
+    /// Table body.
+    pub body: V,
+    /// File that defined the table.
+    pub path: PathBuf,
+}
+
+/// Every configuration file in precedence order (closest first).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MergedConfig<T> {
+    /// Parsed files, in precedence order.
+    pub files: Vec<ConfigFile<T>>,
+}
+
+/// Named tables from every file, plus every duplicate that was dropped.
+#[derive(Debug)]
+pub struct Tables<V> {
+    /// First definition of every name, in first-appearance order.
+    pub tables: IndexMap<String, TableEntry<V>>,
+    /// Later definitions that were dropped.
+    pub duplicates: Vec<Duplicate<V>>,
+}
+
+/// The closest definition of a single table, plus every overridden one.
+#[derive(Debug)]
+pub struct Single<V> {
+    /// Highest-precedence definition, if any.
+    pub selected: Option<SingleEntry<V>>,
+    /// Lower-precedence definitions.
+    pub overridden: Vec<SingleEntry<V>>,
+}
+
+/// Abstraction over a table/value representation.
+///
+/// The merge algorithm is shared by `toml::Table` (Rust callers) and Python
+/// dictionaries (`PyO3` bindings), so `tables`/`single` never have to convert
+/// values just to inspect their shape.
+pub trait TableAccess {
+    /// Table representation.
+    type Table: Clone;
+    /// Value representation.
+    type Value: Clone;
+
+    /// Create an empty table.
+    fn empty_table(&self) -> Self::Table;
+    /// Look up a key.
+    fn get(&self, table: &Self::Table, key: &str) -> Option<Self::Value>;
+    /// Treat a value as a table when it is one.
+    fn as_table(&self, value: &Self::Value) -> Option<Self::Table>;
+    /// Iterate table entries in insertion order.
+    fn entries(&self, table: &Self::Table) -> Vec<(String, Self::Value)>;
+    /// Insert a key into a table.
+    fn insert(&self, table: &mut Self::Table, key: String, value: Self::Value);
+    /// Wrap a table as a value.
+    fn table_into_value(&self, table: Self::Table) -> Self::Value;
+}
+
+/// [`TableAccess`] for [`toml::Table`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TomlAccess;
+
+impl TableAccess for TomlAccess {
+    type Table = toml::Table;
+    type Value = toml::Value;
+
+    fn empty_table(&self) -> Self::Table {
+        toml::Table::new()
+    }
+
+    fn get(&self, table: &Self::Table, key: &str) -> Option<Self::Value> {
+        table.get(key).cloned()
+    }
+
+    fn as_table(&self, value: &Self::Value) -> Option<Self::Table> {
+        value.as_table().cloned()
+    }
+
+    fn entries(&self, table: &Self::Table) -> Vec<(String, Self::Value)> {
+        table
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect()
+    }
+
+    fn insert(&self, table: &mut Self::Table, key: String, value: Self::Value) {
+        table.insert(key, value);
+    }
+
+    fn table_into_value(&self, table: Self::Table) -> Self::Value {
+        toml::Value::Table(table)
+    }
+}
+
+impl<T> MergedConfig<T> {
+    /// Wrap parsed files in a merged configuration.
+    #[must_use]
+    pub fn new(files: Vec<ConfigFile<T>>) -> Self {
+        Self { files }
+    }
+
+    /// Named tables from every file; duplicates are reported, never silently
+    /// overridden.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::SectionNotTable`] or [`Error::EntryNotTable`] when a
+    /// value has the wrong shape.
+    pub fn tables_with<A>(&self, access: &A, key: &str) -> Result<Tables<A::Value>, Error>
+    where
+        A: TableAccess<Table = T>,
+    {
+        let mut merged: IndexMap<String, TableEntry<A::Value>> = IndexMap::new();
+        let mut duplicates = Vec::new();
+        for config in &self.files {
+            let section = match access.get(&config.data, key) {
+                Some(value) => access
+                    .as_table(&value)
+                    .ok_or_else(|| Error::SectionNotTable {
+                        path: config.path.clone(),
+                        key: key.to_owned(),
+                    })?,
+                None => access.empty_table(),
+            };
+            for (name, body) in access.entries(&section) {
+                if access.as_table(&body).is_none() {
+                    return Err(Error::EntryNotTable {
+                        path: config.path.clone(),
+                        key: key.to_owned(),
+                        name,
+                    });
+                }
+                let entry = TableEntry {
+                    name: name.clone(),
+                    body,
+                    path: config.path.clone(),
+                };
+                if let Some(kept) = merged.get(&name) {
+                    let kept = kept.clone();
+                    duplicates.push(Duplicate {
+                        name,
+                        kept,
+                        dropped: entry,
+                    });
+                } else {
+                    merged.insert(name, entry);
+                }
+            }
+        }
+        Ok(Tables {
+            tables: merged,
+            duplicates,
+        })
+    }
+
+    /// The closest definition of a single table, plus every overridden one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::SectionNotTable`] when the value is not a table.
+    pub fn single_with<A>(&self, access: &A, key: &str) -> Result<Single<A::Value>, Error>
+    where
+        A: TableAccess<Table = T>,
+    {
+        let mut selected = None;
+        let mut overridden = Vec::new();
+        for config in &self.files {
+            let Some(body) = access.get(&config.data, key) else {
+                continue;
+            };
+            if access.as_table(&body).is_none() {
+                return Err(Error::SectionNotTable {
+                    path: config.path.clone(),
+                    key: key.to_owned(),
+                });
+            }
+            let entry = SingleEntry {
+                body,
+                path: config.path.clone(),
+            };
+            if selected.is_none() {
+                selected = Some(entry);
+            } else {
+                overridden.push(entry);
+            }
+        }
+        Ok(Single {
+            selected,
+            overridden,
+        })
+    }
+
+    /// Deep-merge every file, closest first, and report where each value came
+    /// from.
+    ///
+    /// Tables merge key by key; for anything else the closest definition wins
+    /// and every later one is reported in [`Setting::overridden`]. A dropped
+    /// subtree is reported once, at the key where the shapes disagreed.
+    #[must_use]
+    pub fn overlay_with<A>(&self, access: &A) -> Overlay<A::Table, A::Value>
+    where
+        A: TableAccess<Table = T>,
+    {
+        let mut table = access.empty_table();
+        let mut provenance: IndexMap<String, Provenance<A::Value>> = IndexMap::new();
+        for config in &self.files {
+            merge_table(
+                access,
+                &mut table,
+                "",
+                &config.data,
+                &config.path,
+                &mut provenance,
+            );
+        }
+        let settings = provenance
+            .into_iter()
+            .filter(|(_, entry)| {
+                access.as_table(&entry.value).is_none() || !entry.overridden.is_empty()
+            })
+            .map(|(key, entry)| Setting {
+                key,
+                value: entry.value,
+                path: entry.path,
+                overridden: entry.overridden,
+            })
+            .collect();
+        Overlay { table, settings }
+    }
+}
+
+/// The winning definition of one key path plus everything it beat.
+struct Provenance<V> {
+    value: V,
+    path: PathBuf,
+    overridden: Vec<Overridden<V>>,
+}
+
+/// Merge one file's table into `target`, recording provenance per key path.
+fn merge_table<A: TableAccess>(
+    access: &A,
+    target: &mut A::Table,
+    prefix: &str,
+    source: &A::Table,
+    path: &Path,
+    provenance: &mut IndexMap<String, Provenance<A::Value>>,
+) {
+    for (key, value) in access.entries(source) {
+        let full = if prefix.is_empty() {
+            key.clone()
+        } else {
+            format!("{prefix}.{key}")
+        };
+        match access.get(target, &key) {
+            None => {
+                provenance.insert(
+                    full.clone(),
+                    Provenance {
+                        value: value.clone(),
+                        path: path.to_path_buf(),
+                        overridden: Vec::new(),
+                    },
+                );
+                match access.as_table(&value) {
+                    Some(source_table) => {
+                        let mut merged = access.empty_table();
+                        merge_table(access, &mut merged, &full, &source_table, path, provenance);
+                        access.insert(target, key, access.table_into_value(merged));
+                    }
+                    None => access.insert(target, key, value),
+                }
+            }
+            Some(existing) => {
+                if let (Some(mut merged), Some(source_table)) =
+                    (access.as_table(&existing), access.as_table(&value))
+                {
+                    merge_table(access, &mut merged, &full, &source_table, path, provenance);
+                    access.insert(target, key, access.table_into_value(merged));
+                } else {
+                    let entry = provenance
+                        .get_mut(&full)
+                        .expect("a key in the merged table always has provenance");
+                    entry.overridden.push(Overridden {
+                        value,
+                        path: path.to_path_buf(),
+                    });
+                }
+            }
+        }
+    }
+}
+
+impl MergedConfig<toml::Table> {
+    /// Named tables from every file; duplicates are reported, never silently
+    /// overridden.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::SectionNotTable`] or [`Error::EntryNotTable`] when a
+    /// value has the wrong shape.
+    pub fn tables(&self, key: &str) -> Result<Tables<toml::Value>, Error> {
+        self.tables_with(&TomlAccess, key)
+    }
+
+    /// The closest definition of a single table, plus every overridden one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::SectionNotTable`] when the value is not a table.
+    pub fn single(&self, key: &str) -> Result<Single<toml::Value>, Error> {
+        self.single_with(&TomlAccess, key)
+    }
+
+    /// Deep-merge every file, closest first, and report where each value came
+    /// from.
+    #[must_use]
+    pub fn overlay(&self) -> Overlay<toml::Table, toml::Value> {
+        self.overlay_with(&TomlAccess)
+    }
+}
+
+/// Read every TOML file, keeping the order it was given in.
+///
+/// # Errors
+///
+/// Returns [`Error::Read`] or [`Error::Parse`] with the failing path.
+pub fn load(paths: &[PathBuf]) -> Result<MergedConfig<toml::Table>, Error> {
+    let mut files = Vec::with_capacity(paths.len());
+    for path in paths {
+        let text = std::fs::read_to_string(path).map_err(|source| Error::Read {
+            path: path.clone(),
+            source,
+        })?;
+        let data = text.parse::<toml::Table>().map_err(|source| Error::Parse {
+            path: path.clone(),
+            source,
+        })?;
+        files.push(ConfigFile {
+            path: path.clone(),
+            data,
+        });
+    }
+    Ok(MergedConfig { files })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::assert_is_empty)]
+    use std::path::Path;
+
+    use super::*;
+
+    fn write(path: &Path, text: &str) -> PathBuf {
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
+        std::fs::write(path, text).expect("write file");
+        path.to_path_buf()
+    }
+
+    #[test]
+    fn loads_in_order_and_merges_tables() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let first = write(
+            &temp.path().join("a.toml"),
+            "[groups.x]\nsources = ['one']\n",
+        );
+        let second = write(
+            &temp.path().join("b.toml"),
+            "[groups.y]\nsources = ['two']\n",
+        );
+        let merged = load(&[first.clone(), second.clone()]).expect("load");
+        assert_eq!(
+            merged
+                .files
+                .iter()
+                .map(|file| &file.path)
+                .collect::<Vec<_>>(),
+            vec![&first, &second]
+        );
+        let tables = merged.tables("groups").expect("tables");
+        assert_eq!(
+            tables.tables.keys().cloned().collect::<Vec<_>>(),
+            vec!["x", "y"]
+        );
+        assert_eq!(
+            tables.tables["x"].body["sources"]
+                .as_array()
+                .expect("array"),
+            &vec![toml::Value::String("one".to_owned())]
+        );
+        assert_eq!(tables.tables["x"].path, first);
+        assert!(tables.duplicates.is_empty());
+    }
+
+    #[test]
+    fn reports_duplicate_tables() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let first = write(
+            &temp.path().join("a.toml"),
+            "[groups.x]\nsources = ['one']\n",
+        );
+        let second = write(
+            &temp.path().join("b.toml"),
+            "[groups.x]\nsources = ['two']\n",
+        );
+        let merged = load(&[first.clone(), second.clone()]).expect("load");
+        let tables = merged.tables("groups").expect("tables");
+        assert_eq!(tables.duplicates.len(), 1);
+        assert_eq!(tables.duplicates[0].name, "x");
+        assert_eq!(tables.duplicates[0].kept.path, first);
+        assert_eq!(tables.duplicates[0].dropped.path, second);
+    }
+
+    #[test]
+    fn selects_the_closest_single_table() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let first = write(&temp.path().join("a.toml"), "[skillset]\nname = 'first'\n");
+        let second = write(&temp.path().join("b.toml"), "[skillset]\nname = 'second'\n");
+        let merged = load(&[first.clone(), second]).expect("load");
+        let single = merged.single("skillset").expect("single");
+        assert_eq!(
+            single.selected.expect("selected").body["name"].as_str(),
+            Some("first")
+        );
+        assert_eq!(single.overridden.len(), 1);
+        assert_eq!(single.overridden[0].body["name"].as_str(), Some("second"));
+    }
+
+    #[test]
+    fn reports_wrong_shapes_with_the_path() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let section = write(&temp.path().join("section.toml"), "groups = 'x'\n");
+        let entry = write(&temp.path().join("entry.toml"), "groups = { x = 1 }\n");
+        let single = write(&temp.path().join("single.toml"), "skillset = 'x'\n");
+        let merged = load(std::slice::from_ref(&section)).expect("load");
+        let error = merged.tables("groups").expect_err("section error");
+        assert!(error.to_string().contains(&section.display().to_string()));
+        assert!(error.to_string().contains("[groups] must be a table"));
+        let merged = load(std::slice::from_ref(&entry)).expect("load");
+        let error = merged.tables("groups").expect_err("entry error");
+        assert!(error.to_string().contains("groups.x must be a table"));
+        let merged = load(&[single]).expect("load");
+        let error = merged.single("skillset").expect_err("single error");
+        assert!(error.to_string().contains("[skillset] must be a table"));
+    }
+
+    #[test]
+    fn reports_read_and_parse_errors_with_the_path() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let directory = temp.path().to_path_buf();
+        let error = load(&[directory]).expect_err("read error");
+        assert!(error.to_string().starts_with("cannot read "));
+        let bad = write(&temp.path().join("bad.toml"), "not = [valid\n");
+        let error = load(std::slice::from_ref(&bad)).expect_err("parse error");
+        assert!(error.to_string().starts_with(&bad.display().to_string()));
+    }
+
+    #[test]
+    fn wraps_existing_files_without_reparsing() {
+        let merged = MergedConfig::new(vec![ConfigFile {
+            path: PathBuf::from("a.toml"),
+            data: toml::Table::new(),
+        }]);
+        assert_eq!(merged.files.len(), 1);
+        assert_eq!(merged.files[0].path, Path::new("a.toml"));
+    }
+
+    #[test]
+    fn empty_configuration_has_no_tables() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = write(&temp.path().join("a.toml"), "");
+        let merged = load(&[path]).expect("load");
+        assert!(merged.tables("groups").expect("tables").tables.is_empty());
+        assert!(
+            merged
+                .tables("groups")
+                .expect("tables")
+                .duplicates
+                .is_empty()
+        );
+        assert!(
+            merged
+                .single("skillset")
+                .expect("single")
+                .selected
+                .is_none()
+        );
+        assert!(
+            merged
+                .single("skillset")
+                .expect("single")
+                .overridden
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn overlays_values_and_reports_every_override() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let first = write(&temp.path().join("a.toml"), "[tools]\nnode = '25'\n");
+        let second = write(
+            &temp.path().join("b.toml"),
+            "[tools]\nnode = '24'\npython = '3.13'\n",
+        );
+        let third = write(&temp.path().join("c.toml"), "[tools]\nnode = '22'\n");
+        let overlay = load(&[first.clone(), second.clone(), third.clone()])
+            .expect("load")
+            .overlay();
+
+        assert_eq!(overlay.table["tools"]["node"].as_str(), Some("25"));
+        assert_eq!(overlay.table["tools"]["python"].as_str(), Some("3.13"));
+        assert_eq!(
+            overlay
+                .settings
+                .iter()
+                .map(|setting| setting.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["tools.node", "tools.python"]
+        );
+
+        let node = &overlay.settings[0];
+        assert_eq!(node.path, first);
+        assert_eq!(node.value.as_str(), Some("25"));
+        assert_eq!(
+            node.overridden
+                .iter()
+                .map(|entry| (entry.value.as_str().expect("string"), entry.path.clone()))
+                .collect::<Vec<_>>(),
+            vec![("24", second.clone()), ("22", third)]
+        );
+
+        let python = &overlay.settings[1];
+        assert_eq!(python.path, second);
+        assert!(python.overridden.is_empty());
+    }
+
+    #[test]
+    fn reports_dropped_subtrees_where_the_shapes_disagree() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let leaf_first = write(&temp.path().join("a.toml"), "[tools]\nnode = '25'\n");
+        let table_second = write(
+            &temp.path().join("b.toml"),
+            "[tools.node]\nversion = '24'\n",
+        );
+        let overlay = load(&[leaf_first.clone(), table_second.clone()])
+            .expect("load")
+            .overlay();
+        assert_eq!(overlay.table["tools"]["node"].as_str(), Some("25"));
+        assert_eq!(overlay.settings.len(), 1);
+        let setting = &overlay.settings[0];
+        assert_eq!(setting.key, "tools.node");
+        assert_eq!(setting.path, leaf_first);
+        assert_eq!(setting.overridden.len(), 1);
+        assert_eq!(setting.overridden[0].path, table_second);
+        assert!(setting.overridden[0].value.is_table());
+
+        let table_first = write(
+            &temp.path().join("c.toml"),
+            "[tools.node]\nversion = '25'\n",
+        );
+        let leaf_second = write(&temp.path().join("d.toml"), "[tools]\nnode = '24'\n");
+        let overlay = load(&[table_first.clone(), leaf_second.clone()])
+            .expect("load")
+            .overlay();
+        assert_eq!(
+            overlay.table["tools"]["node"]["version"].as_str(),
+            Some("25")
+        );
+        assert_eq!(
+            overlay
+                .settings
+                .iter()
+                .map(|setting| setting.key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["tools.node", "tools.node.version"]
+        );
+        assert_eq!(overlay.settings[0].path, table_first);
+        assert_eq!(overlay.settings[0].overridden.len(), 1);
+        assert_eq!(overlay.settings[0].overridden[0].path, leaf_second);
+        assert_eq!(overlay.settings[1].path, table_first);
+        assert!(overlay.settings[1].overridden.is_empty());
+    }
+
+    #[test]
+    fn overlays_an_empty_configuration() {
+        let overlay = load(&[]).expect("load").overlay();
+        assert!(overlay.table.is_empty());
+        assert!(overlay.settings.is_empty());
+    }
+}

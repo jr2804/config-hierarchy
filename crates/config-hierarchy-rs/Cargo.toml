@@ -1,0 +1,30 @@
+[package]
+name = "config-hierarchy-rs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Discover, merge and overlay a layered TOML configuration hierarchy."
+readme = "README.md"
+keywords = ["configuration", "toml", "hierarchy", "layered"]
+categories = ["config"]
+
+[lib]
+name = "config_hierarchy"
+path = "src/lib.rs"
+
+[dependencies]
+indexmap = "2"
+toml = { version = "1.2", features = ["preserve_order"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"

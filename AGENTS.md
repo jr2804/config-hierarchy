@@ -135,9 +135,12 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
    code uses only the standard library plus the native module; the Rust core
    depends only on `toml` and `indexmap`. A new dependency needs a decision in
    `.agents/HISTORY.md`.
-2. **Order is the contract.** `discover()` returns files closest-first, `expand()`
-   keeps the caller's order, `tables()` keeps the first definition, `single()` the
-   closest one. Never sort or reorder silently.
+2. **Order is the contract.** `discover()` returns existing files in precedence
+   order: project files then project directory per ancestor from the working directory
+   up, then user, then system; `expand()` keeps the caller's order, `tables()` keeps
+   the first definition, `single()` the closest one. Within a directory, local
+   variants outrank shared files and `conf.d` fragments load before the entry. Never
+   sort or reorder silently.
 3. **Policy stays outside.** The library knows files and tables, never sections such
    as `groups` or `skillset`; those belong to the caller.
 4. **Errors carry the path.** Every `HierarchyError` names the file (or missing path)

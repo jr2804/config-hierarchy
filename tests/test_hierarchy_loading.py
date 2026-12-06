@@ -9,12 +9,6 @@ import pytest
 from config_hierarchy import HierarchyError, MergedConfig, load
 
 
-def write(path: Path, text: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8", newline="\n")
-    return path
-
-
 def test_load_keeps_order(tmp_path: Path) -> None:
     first = write(tmp_path / "a.toml", "[groups.x]\nsources = ['one']\n")
     second = write(tmp_path / "b.toml", "[groups.y]\nsources = ['two']\n")
@@ -96,3 +90,9 @@ def test_empty_configuration(tmp_path: Path) -> None:
     merged = MergedConfig(files=load([path]).files)
     assert merged.tables("groups") == ({}, ())
     assert merged.single("skillset") == (None, ())
+
+
+def write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return path

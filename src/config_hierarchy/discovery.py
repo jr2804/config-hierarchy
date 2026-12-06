@@ -1,4 +1,4 @@
-"""Find configuration files in a project and global hierarchy."""
+"""Find configuration files in a project, user and system hierarchy."""
 
 from __future__ import annotations
 
@@ -6,54 +6,87 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import _native
 from .errors import HierarchyError
 
 
 @dataclass(frozen=True)
-class Hierarchy:
-    """A mise-style layout: project files, project config, then the global ones.
+class Location:
+    """One place the hierarchy looks, whether or not a file exists there."""
 
-    `project_dir` and `home_dir` are relative to the working directory and the
-    home directory respectively. `project_files` are relative to the working
-    directory and take precedence over everything else.
+    path: Path
+    scope: str
+    local: bool
+    dropin: bool
+
+
+@dataclass(frozen=True)
+class Hierarchy:
+    """A mise-style layout: project files, project config, user config, system config.
+
+    `project_dir` and `user_dir` are relative to the working directory and the home
+    directory respectively; `system_dir` is absolute. `project_files` are relative to
+    the working directory and take precedence over everything else.
+
+    Every shared file `name.toml` also has local variants that outrank it:
+    `.name.local.toml`, `name.local.toml`, and the hidden `.name.toml`.
     """
 
     project_dir: Path
-    home_dir: Path
+    user_dir: Path
     project_files: tuple[str, ...] = ()
+    system_dir: Path | None = None
     entry: str = "config.toml"
     dropins: str = "conf.d"
+    search_parents: bool = False
+
+    def locations(self, *, cwd: Path | None = None, home: Path | None = None) -> list[Location]:
+        """Every candidate location, closest first, whether or not the file exists."""
+        arguments = self._arguments(cwd, home)
+        return [Location(path=path, scope=scope, local=local, dropin=dropin) for path, scope, local, dropin in _native.locations(*arguments)]
 
     def discover(self, *, cwd: Path | None = None, home: Path | None = None) -> list[Path]:
-        """The existing files, closest first: project files, project entry, drop-ins, global ones."""
-        base = cwd or Path.cwd()
-        home_ = home or Path.home()
-        project = base / self.project_dir
-        global_ = home_ / self.home_dir
-        candidates = [base / name for name in self.project_files]
-        candidates.append(project / self.entry)
-        candidates.extend(_dropins(project, self.dropins))
-        candidates.append(global_ / self.entry)
-        candidates.extend(_dropins(global_, self.dropins))
-        return [path for path in candidates if path.is_file()]
+        """The existing files, closest first: project files, project config, user config, system config."""
+        return _native.discover(*self._arguments(cwd, home))
 
     def expand(self, entries: Sequence[Path]) -> list[Path]:
         """Expand explicit files or directories, keeping their order."""
-        files: list[Path] = []
-        for entry in entries:
-            if entry.is_dir():
-                main = entry / self.entry
-                if main.is_file():
-                    files.append(main)
-                files.extend(sorted(path for path in entry.glob("*.toml") if path != main))
-                files.extend(_dropins(entry, self.dropins))
-            elif entry.is_file():
-                files.append(entry)
-            else:
-                raise HierarchyError(f"config path does not exist: {entry}")
-        return list(dict.fromkeys(files))
+        try:
+            return _native.expand(self.entry, self.dropins, list(entries))
+        except _native.NativeError as exc:
+            raise HierarchyError(str(exc)) from exc
 
+    @classmethod
+    def for_app(
+        cls,
+        name: str,
+        *,
+        system_root: Path = Path("/etc"),
+        project_files: tuple[str, ...] | None = None,
+    ) -> Hierarchy:
+        """The default layout for an application called `name`.
 
-def _dropins(directory: Path, name: str) -> list[Path]:
-    dropins = directory / name
-    return sorted(dropins.glob("*.toml")) if dropins.is_dir() else []
+        Project and user config live in `.config/<name>/`, the machine-wide config in
+        `<system_root>/<name>/`, and the project directory also holds `<name>.toml`.
+        Parent directories are searched up to the filesystem root.
+        """
+        return cls(
+            project_dir=Path(".config") / name,
+            user_dir=Path(".config") / name,
+            project_files=(f"{name}.toml",) if project_files is None else project_files,
+            system_dir=system_root / name,
+            search_parents=True,
+        )
+
+    def _arguments(self, cwd: Path | None, home: Path | None) -> tuple[Path, Path, Path | None, list[str], str, str, bool, Path, Path]:
+        return (
+            self.project_dir,
+            self.user_dir,
+            self.system_dir,
+            list(self.project_files),
+            self.entry,
+            self.dropins,
+            self.search_parents,
+            cwd or Path.cwd(),
+            home or Path.home(),
+        )

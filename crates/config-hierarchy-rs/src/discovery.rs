@@ -1,0 +1,833 @@
+//! Discover and expand configuration paths.
+//!
+//! The layout follows mise: project files first, then the project config
+//! directory, then the per-user directory, then the system directory. Within
+//! one directory a hidden or `.local` variant outranks its shared file, and in
+//! a drop-in directory the alphabetically last fragment outranks earlier ones.
+//! With `search_parents`, project candidates are collected from the working
+//! directory up to the filesystem root, closest first.
+
+use std::cmp::Ordering;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use crate::error::Error;
+
+/// Which part of the hierarchy a location belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// Files in or under the working directory.
+    Project,
+    /// Files under the user's home directory.
+    User,
+    /// Files that apply to every user on the machine.
+    System,
+}
+
+impl Scope {
+    /// The scope name used in reports.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::User => "user",
+            Self::System => "system",
+        }
+    }
+}
+
+/// One place the hierarchy looks, whether or not a file exists there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+    /// Candidate path.
+    pub path: PathBuf,
+    /// Part of the hierarchy the path belongs to.
+    pub scope: Scope,
+    /// `true` for a hidden or `.local` variant of a shared file.
+    pub local: bool,
+    /// `true` for a fragment inside a drop-in directory.
+    pub dropin: bool,
+}
+
+/// A mise-style layout: project files, project config, user config, system config.
+///
+/// `project_dir` and `user_dir` are relative to the working directory and the
+/// home directory respectively; `system_dir` is absolute. `project_files` are
+/// relative to the working directory and take precedence over everything else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hierarchy {
+    /// Directory under the working directory that holds `entry` and `dropins`.
+    pub project_dir: PathBuf,
+    /// Directory under the home directory that holds `entry` and `dropins`.
+    pub user_dir: PathBuf,
+    /// Machine-wide directory that holds `entry` and `dropins`.
+    pub system_dir: Option<PathBuf>,
+    /// Extra project files, relative to the working directory, closest first.
+    pub project_files: Vec<String>,
+    /// Main file name inside the project, user and system directories.
+    pub entry: String,
+    /// Drop-in directory name inside the project, user and system directories.
+    pub dropins: String,
+    /// Walk from the working directory up to the filesystem root.
+    pub search_parents: bool,
+}
+
+impl Hierarchy {
+    /// Create a hierarchy with `config.toml` and `conf.d` defaults.
+    #[must_use]
+    pub fn new(project_dir: impl Into<PathBuf>, user_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            project_dir: project_dir.into(),
+            user_dir: user_dir.into(),
+            system_dir: None,
+            project_files: Vec::new(),
+            entry: "config.toml".to_owned(),
+            dropins: "conf.d".to_owned(),
+            search_parents: false,
+        }
+    }
+
+    /// The default layout for an application called `name`.
+    ///
+    /// Project and user config live in `.config/<name>/`; the machine-wide
+    /// config lives in `/etc/<name>/`; the project also has a `<name>.toml`
+    /// file. Parent directories are searched.
+    #[must_use]
+    pub fn for_app(name: &str) -> Self {
+        Self::for_app_in(name, "/etc")
+    }
+
+    /// The default layout for `name` with a custom machine-wide root.
+    #[must_use]
+    pub fn for_app_in(name: &str, system_root: impl Into<PathBuf>) -> Self {
+        let system_root: PathBuf = system_root.into();
+        Self::new(
+            PathBuf::from(".config").join(name),
+            PathBuf::from(".config").join(name),
+        )
+        .with_project_files([format!("{name}.toml")])
+        .with_system_dir(system_root.join(name))
+        .with_parent_search(true)
+    }
+
+    /// Also look for project config in every parent directory.
+    ///
+    /// The working directory is searched first, then its parent, and so on up
+    /// to the filesystem root. This matches how mise finds a project config
+    /// above the current directory.
+    #[must_use]
+    pub fn with_parent_search(mut self, search_parents: bool) -> Self {
+        self.search_parents = search_parents;
+        self
+    }
+
+    /// Add the machine-wide directory, the lowest-precedence scope.
+    #[must_use]
+    pub fn with_system_dir(mut self, system_dir: impl Into<PathBuf>) -> Self {
+        self.system_dir = Some(system_dir.into());
+        self
+    }
+
+    /// Set the extra project files, relative to the working directory.
+    #[must_use]
+    pub fn with_project_files<I, S>(mut self, project_files: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.project_files = project_files.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Discover existing files using the process working and home directories.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::CurrentDir`] or [`Error::NoHomeDir`] when the default
+    /// locations cannot be resolved.
+    pub fn discover(&self) -> Result<Vec<PathBuf>, Error> {
+        let cwd = std::env::current_dir().map_err(Error::CurrentDir)?;
+        let home = home_dir().ok_or(Error::NoHomeDir)?;
+        Ok(self.discover_in(&cwd, &home))
+    }
+
+    /// Discover existing files in precedence order, closest first.
+    ///
+    /// This is the explicit-path variant of [`Self::discover`], used by callers
+    /// that already resolved the working and home directories.
+    #[must_use]
+    pub fn discover_in(&self, cwd: &Path, home: &Path) -> Vec<PathBuf> {
+        self.locations_in(cwd, home)
+            .into_iter()
+            .filter(|location| location.path.is_file())
+            .map(|location| location.path)
+            .collect()
+    }
+
+    /// Every candidate location in precedence order, closest first, whether or
+    /// not a file exists there.
+    #[must_use]
+    pub fn locations_in(&self, cwd: &Path, home: &Path) -> Vec<Location> {
+        let mut locations = Vec::new();
+        if self.search_parents {
+            let mut directory = Some(cwd);
+            while let Some(base) = directory {
+                locations.extend(named_locations(base, &self.project_files, Scope::Project));
+                locations.extend(directory_locations(
+                    &base.join(&self.project_dir),
+                    &self.entry,
+                    &self.dropins,
+                    Scope::Project,
+                ));
+                directory = base.parent();
+            }
+        } else {
+            locations.extend(named_locations(cwd, &self.project_files, Scope::Project));
+            locations.extend(directory_locations(
+                &cwd.join(&self.project_dir),
+                &self.entry,
+                &self.dropins,
+                Scope::Project,
+            ));
+        }
+        locations.extend(directory_locations(
+            &home.join(&self.user_dir),
+            &self.entry,
+            &self.dropins,
+            Scope::User,
+        ));
+        if let Some(system_dir) = &self.system_dir {
+            locations.extend(directory_locations(
+                system_dir,
+                &self.entry,
+                &self.dropins,
+                Scope::System,
+            ));
+        }
+        dedup_locations(locations)
+    }
+
+    /// Expand explicit files or directories, keeping their order.
+    ///
+    /// A directory expands to its `entry` with its local variants, then every
+    /// sibling `*.toml` fragment, then its `dropins/*.toml` fragments.
+    /// Duplicate paths are removed while preserving the first occurrence.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::MissingPath`] when an explicit entry does not exist.
+    pub fn expand(&self, entries: &[PathBuf]) -> Result<Vec<PathBuf>, Error> {
+        expand(&self.entry, &self.dropins, entries)
+    }
+}
+
+/// Expand explicit files or directories, keeping their order.
+///
+/// # Errors
+///
+/// Returns [`Error::MissingPath`] when an explicit entry does not exist.
+pub fn expand(entry: &str, dropins: &str, entries: &[PathBuf]) -> Result<Vec<PathBuf>, Error> {
+    let mut files = Vec::new();
+    for path in entries {
+        if path.is_dir() {
+            files.extend(
+                directory_candidates(path, entry, dropins, true)
+                    .into_iter()
+                    .map(|(path, _, _)| path)
+                    .filter(|candidate| candidate.is_file()),
+            );
+        } else if path.is_file() {
+            files.push(path.clone());
+        } else {
+            return Err(Error::MissingPath(path.clone()));
+        }
+    }
+    Ok(dedup(files))
+}
+
+/// The hidden and `.local` variants of a shared file name, closest first.
+///
+/// `myapp.toml` yields `.myapp.local.toml`, then `myapp.local.toml`, then
+/// `.myapp.toml`; a name that is not a plain shared `*.toml` file yields
+/// nothing.
+fn local_variants(name: &str) -> Vec<String> {
+    let Some(stem) = toml_stem(name) else {
+        return Vec::new();
+    };
+    if stem.starts_with('.') || local_base(stem).is_some() {
+        return Vec::new();
+    }
+    vec![
+        format!(".{stem}.local.toml"),
+        format!("{stem}.local.toml"),
+        format!(".{stem}.toml"),
+    ]
+}
+
+/// The fragment base of a stem that carries the `.local` marker.
+fn local_base(stem: &str) -> Option<&str> {
+    let (base, marker) = stem.rsplit_once('.')?;
+    if base.is_empty() || !marker.eq_ignore_ascii_case("local") {
+        return None;
+    }
+    Some(base)
+}
+
+/// Named files in one directory: every local variant first, then the shared
+/// names in the order they were given.
+fn named_locations(directory: &Path, names: &[String], scope: Scope) -> Vec<Location> {
+    let mut locals = Vec::new();
+    let mut shared = Vec::new();
+    for name in names {
+        for variant in local_variants(name) {
+            locals.push(location(directory.join(variant), scope, true, false));
+        }
+        shared.push(location(directory.join(name), scope, false, false));
+    }
+    locals.extend(shared);
+    locals
+}
+
+/// The entry file with its local variants, then the drop-in fragments.
+fn directory_locations(
+    directory: &Path,
+    entry: &str,
+    dropins: &str,
+    scope: Scope,
+) -> Vec<Location> {
+    directory_candidates(directory, entry, dropins, false)
+        .into_iter()
+        .map(|(path, local, dropin)| location(path, scope, local, dropin))
+        .collect()
+}
+
+/// Candidate files of one config directory, closest first.
+///
+/// `siblings` adds the `*.toml` files beside the entry, which discovery never
+/// reads but explicit directory expansion does.
+fn directory_candidates(
+    directory: &Path,
+    entry: &str,
+    dropins: &str,
+    siblings: bool,
+) -> Vec<(PathBuf, bool, bool)> {
+    let mut candidates: Vec<(PathBuf, bool, bool)> = Vec::new();
+    for (path, local) in entry_candidates(directory, entry) {
+        candidates.push((path, local, false));
+    }
+    if siblings {
+        let reserved = reserved_names(entry);
+        for (path, local) in fragment_candidates(directory) {
+            let name = file_name(&path);
+            if !reserved.iter().any(|reserved| name_eq(&name, reserved)) {
+                candidates.push((path, local, false));
+            }
+        }
+    }
+    for (path, local) in fragment_candidates(&directory.join(dropins)) {
+        candidates.push((path, local, true));
+    }
+    candidates
+}
+
+/// The entry file and its local variants, closest first.
+fn entry_candidates(directory: &Path, entry: &str) -> Vec<(PathBuf, bool)> {
+    let mut candidates = Vec::new();
+    for variant in local_variants(entry) {
+        candidates.push((directory.join(variant), true));
+    }
+    candidates.push((directory.join(entry), false));
+    candidates
+}
+
+/// The names [`entry_candidates`] already covers.
+fn reserved_names(entry: &str) -> Vec<String> {
+    let mut names = local_variants(entry);
+    names.push(entry.to_owned());
+    names
+}
+
+/// One fragment file and how it ranks against the others in its directory.
+struct Fragment {
+    base: String,
+    rank: u8,
+    path: PathBuf,
+}
+
+/// The `*.toml` fragments of a directory, closest first.
+///
+/// The alphabetically last fragment wins, and a local variant stays in its
+/// fragment's slot, above the shared file it belongs to.
+fn fragment_candidates(directory: &Path) -> Vec<(PathBuf, bool)> {
+    let mut fragments = Vec::new();
+    for path in matching_toml(directory) {
+        let name = file_name(&path);
+        let Some((base, rank)) = classify(&name) else {
+            continue;
+        };
+        fragments.push(Fragment { base, rank, path });
+    }
+    fragments.sort_by(|left, right| {
+        compare_names(&right.base, &left.base).then(right.rank.cmp(&left.rank))
+    });
+    fragments
+        .into_iter()
+        .map(|fragment| (fragment.path, fragment.rank > 0))
+        .collect()
+}
+
+/// Split a `*.toml` file name into its fragment base and its local rank.
+///
+/// Rank 3 is `.base.local.toml`, rank 2 is `base.local.toml`, rank 1 is the
+/// hidden `.base.toml`, and rank 0 is the shared `base.toml`.
+fn classify(name: &str) -> Option<(String, u8)> {
+    let stem = toml_stem(name)?;
+    if stem == "." {
+        return None;
+    }
+    if let Some(rest) = stem.strip_prefix('.') {
+        if let Some(base) = local_base(rest) {
+            return Some((base.to_owned(), 3));
+        }
+        return Some((rest.to_owned(), 1));
+    }
+    if let Some(base) = local_base(stem) {
+        return Some((base.to_owned(), 2));
+    }
+    Some((stem.to_owned(), 0))
+}
+
+/// The part of a file name before its `.toml` extension.
+fn toml_stem(name: &str) -> Option<&str> {
+    if !name.to_ascii_lowercase().ends_with(".toml") {
+        return None;
+    }
+    let stem = &name[..name.len() - ".toml".len()];
+    if stem.is_empty() {
+        return None;
+    }
+    Some(stem)
+}
+
+fn location(path: PathBuf, scope: Scope, local: bool, dropin: bool) -> Location {
+    Location {
+        path,
+        scope,
+        local,
+        dropin,
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn matching_toml(directory: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| is_toml(path))
+        .collect()
+}
+
+fn is_toml(path: &Path) -> bool {
+    let Some(name) = path.file_name() else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        name.to_string_lossy().to_lowercase().ends_with(".toml")
+    }
+    #[cfg(not(windows))]
+    {
+        name.as_encoded_bytes().ends_with(b".toml")
+    }
+}
+
+fn compare_names(left: &str, right: &str) -> Ordering {
+    #[cfg(windows)]
+    {
+        left.to_lowercase().cmp(&right.to_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        left.cmp(right)
+    }
+}
+
+fn name_eq(left: &str, right: &str) -> bool {
+    #[cfg(windows)]
+    {
+        left.to_lowercase() == right.to_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        left == right
+    }
+}
+
+fn dedup(files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    let mut unique = Vec::with_capacity(files.len());
+    for file in files {
+        if seen.insert(normalize(&file)) {
+            unique.push(file);
+        }
+    }
+    unique
+}
+
+fn dedup_locations(locations: Vec<Location>) -> Vec<Location> {
+    let mut seen = HashSet::new();
+    let mut unique = Vec::with_capacity(locations.len());
+    for location in locations {
+        if seen.insert(normalize(&location.path)) {
+            unique.push(location);
+        }
+    }
+    unique
+}
+
+fn normalize(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        path.to_path_buf()
+    }
+}
+
+fn home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        if let Some(profile) = std::env::var_os("USERPROFILE") {
+            return Some(PathBuf::from(profile));
+        }
+        let drive = std::env::var_os("HOMEDRIVE")?;
+        let path = std::env::var_os("HOMEPATH")?;
+        let mut home = PathBuf::from(drive);
+        home.push(path);
+        Some(home)
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME").map(PathBuf::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::assert_is_empty)]
+    use super::*;
+
+    fn touch(path: &Path) {
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
+        std::fs::write(path, "").expect("write file");
+    }
+
+    fn layout() -> Hierarchy {
+        Hierarchy::new(".config/demo", ".config/demo").with_project_files(["demo.toml"])
+    }
+
+    #[test]
+    fn discovers_every_scope_closest_first() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cwd = temp.path().join("project");
+        let home = temp.path().join("home");
+        let system = temp.path().join("etc/demo");
+        let dot_local = cwd.join(".demo.local.toml");
+        let local = cwd.join("demo.local.toml");
+        let dot = cwd.join(".demo.toml");
+        let shared = cwd.join("demo.toml");
+        let main = cwd.join(".config/demo/config.toml");
+        let conf_b = cwd.join(".config/demo/conf.d/b.toml");
+        let conf_a = cwd.join(".config/demo/conf.d/a.toml");
+        let user_main = home.join(".config/demo/config.toml");
+        let user_conf = home.join(".config/demo/conf.d/x.toml");
+        let system_main = system.join("config.toml");
+        for path in [
+            &dot_local,
+            &local,
+            &dot,
+            &shared,
+            &main,
+            &conf_b,
+            &conf_a,
+            &user_main,
+            &user_conf,
+            &system_main,
+        ] {
+            touch(path);
+        }
+        let hierarchy = layout().with_system_dir(&system);
+        assert_eq!(
+            hierarchy.discover_in(&cwd, &home),
+            vec![
+                dot_local,
+                local,
+                dot,
+                shared,
+                main,
+                conf_b,
+                conf_a,
+                user_main,
+                user_conf,
+                system_main
+            ]
+        );
+    }
+
+    #[test]
+    fn builds_the_default_application_layout() {
+        let hierarchy = Hierarchy::for_app("myapp");
+        assert_eq!(hierarchy.project_dir, PathBuf::from(".config/myapp"));
+        assert_eq!(hierarchy.user_dir, PathBuf::from(".config/myapp"));
+        assert_eq!(hierarchy.project_files, vec!["myapp.toml"]);
+        assert_eq!(hierarchy.system_dir, Some(PathBuf::from("/etc/myapp")));
+        assert!(hierarchy.search_parents);
+
+        let custom = Hierarchy::for_app_in("myapp", "/opt");
+        assert_eq!(custom.system_dir, Some(PathBuf::from("/opt/myapp")));
+    }
+
+    #[test]
+    fn parent_search_finds_ancestor_configs() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cwd = temp.path().join("repo/nested");
+        let home = temp.path().join("home");
+        let parent = temp.path().join("repo/.config/demo/config.toml");
+        let child = cwd.join(".config/demo/config.toml");
+        touch(&parent);
+        touch(&child);
+        assert_eq!(
+            layout().with_parent_search(true).discover_in(&cwd, &home),
+            vec![child, parent]
+        );
+    }
+
+    #[test]
+    fn drop_in_fragments_load_last_alphabetically_first() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cwd = temp.path().join("project");
+        let home = temp.path().join("home");
+        let dropins = cwd.join(".config/demo/conf.d");
+        let early = dropins.join("10-a.toml");
+        let late = dropins.join("20-b.toml");
+        let late_local = dropins.join("20-b.local.toml");
+        let late_dot = dropins.join(".20-b.toml");
+        let late_dot_local = dropins.join(".20-b.local.toml");
+        for path in [&early, &late, &late_local, &late_dot, &late_dot_local] {
+            touch(path);
+        }
+        touch(&dropins.join("notes.txt"));
+        touch(&dropins.join(".toml"));
+        touch(&dropins.join("broken.toml.bak"));
+        assert_eq!(
+            layout().discover_in(&cwd, &home),
+            vec![
+                late_dot_local.clone(),
+                late_local.clone(),
+                late_dot.clone(),
+                late.clone(),
+                early.clone()
+            ]
+        );
+        let locations = layout().locations_in(&cwd, &home);
+        let dropins: Vec<PathBuf> = locations
+            .iter()
+            .filter(|location| location.dropin)
+            .map(|location| location.path.clone())
+            .collect();
+        assert_eq!(
+            dropins,
+            vec![late_dot_local, late_local, late_dot, late, early]
+        );
+        assert!(
+            locations
+                .iter()
+                .filter(|location| location.dropin)
+                .all(|location| location.local
+                    == location.path.file_name().is_some_and(|name| {
+                        let name = name.to_string_lossy();
+                        name.starts_with('.') || name.ends_with(".local.toml")
+                    }))
+        );
+    }
+
+    #[test]
+    fn locations_report_scope_and_kind_for_missing_files() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cwd = temp.path().join("project");
+        let home = temp.path().join("home");
+        let system = temp.path().join("etc/demo");
+        let main = cwd.join(".config/demo/config.toml");
+        touch(&main);
+        let locations = layout().with_system_dir(&system).locations_in(&cwd, &home);
+        assert_eq!(locations.len(), 16);
+        assert_eq!(locations[0].path, cwd.join(".demo.local.toml"));
+        assert!(locations[0].local);
+        assert_eq!(locations[0].scope, Scope::Project);
+        assert!(!locations[0].dropin);
+        assert_eq!(locations[1].path, cwd.join("demo.local.toml"));
+        assert_eq!(locations[2].path, cwd.join(".demo.toml"));
+        assert_eq!(locations[3].path, cwd.join("demo.toml"));
+        assert!(!locations[3].local);
+        assert_eq!(locations[7].path, main);
+        assert_eq!(
+            locations[8].path,
+            home.join(".config/demo/.config.local.toml")
+        );
+        assert_eq!(locations[11].path, home.join(".config/demo/config.toml"));
+        assert_eq!(locations[11].scope, Scope::User);
+        assert_eq!(locations[15].path, system.join("config.toml"));
+        assert_eq!(locations[15].scope, Scope::System);
+        assert!(locations.iter().all(|location| !location.dropin));
+        assert_eq!(Scope::Project.as_str(), "project");
+        assert_eq!(Scope::User.as_str(), "user");
+        assert_eq!(Scope::System.as_str(), "system");
+    }
+
+    #[test]
+    fn deduplicates_locations_and_keeps_the_closest_scope() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = temp.path();
+        let hierarchy = Hierarchy::new(".config/demo", ".config/demo")
+            .with_project_files(["demo.toml", "demo.toml"]);
+        let locations = hierarchy.locations_in(root, root);
+        assert_eq!(locations.len(), 8);
+        assert_eq!(locations[0].path, root.join(".demo.local.toml"));
+        assert_eq!(locations[1].path, root.join("demo.local.toml"));
+        assert_eq!(locations[2].path, root.join(".demo.toml"));
+        assert_eq!(locations[3].path, root.join("demo.toml"));
+        assert_eq!(locations[7].path, root.join(".config/demo/config.toml"));
+        assert!(
+            locations
+                .iter()
+                .all(|location| location.scope == Scope::Project)
+        );
+    }
+
+    #[test]
+    fn ignores_missing_files_and_non_toml_dropins() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cwd = temp.path().join("project");
+        let home = temp.path().join("home");
+        let dropin = cwd.join(".config/demo/conf.d/10-a.toml");
+        touch(&dropin);
+        touch(&cwd.join(".config/demo/conf.d/notes.txt"));
+        assert_eq!(layout().discover_in(&cwd, &home), vec![dropin]);
+        assert!(layout().discover_in(&home.join("absent"), &home).is_empty());
+    }
+
+    #[test]
+    fn expands_files_directories_and_deduplicates() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let dir = temp.path();
+        let main = dir.join("config.toml");
+        let main_local = dir.join("config.local.toml");
+        let main_dot = dir.join(".config.toml");
+        let extra = dir.join("extra.toml");
+        let hidden = dir.join(".hidden.toml");
+        let nested = dir.join("conf.d/10-more.toml");
+        let nested_last = dir.join("conf.d/20-last.toml");
+        for path in [
+            &main,
+            &main_local,
+            &main_dot,
+            &extra,
+            &hidden,
+            &nested,
+            &nested_last,
+        ] {
+            touch(path);
+        }
+        assert_eq!(
+            layout().expand(&[dir.to_path_buf()]).expect("expand"),
+            vec![
+                main_local,
+                main_dot,
+                main.clone(),
+                hidden,
+                extra,
+                nested_last,
+                nested
+            ]
+        );
+        let entries = vec![main.clone(), main.clone()];
+        assert_eq!(
+            layout().expand(&entries).expect("expand"),
+            vec![main.clone()]
+        );
+        assert_eq!(
+            layout()
+                .expand(std::slice::from_ref(&main))
+                .expect("expand"),
+            vec![main]
+        );
+        assert!(matches!(
+            layout().expand(&[dir.join("absent")]),
+            Err(Error::MissingPath(_))
+        ));
+    }
+
+    #[test]
+    fn discovers_from_process_environment() {
+        // The test process always has a working directory and, on CI, a home.
+        // The exact files are irrelevant; this covers the default path lookup.
+        let _ = layout().discover().expect("discover");
+    }
+
+    #[test]
+    fn handles_unreadable_directories_and_nameless_paths() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        assert!(matching_toml(&temp.path().join("absent")).is_empty());
+        assert!(!is_toml(Path::new("")));
+        assert_eq!(file_name(Path::new("")), "");
+    }
+
+    #[test]
+    fn expands_directory_without_entry() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let extra = temp.path().join("extra.toml");
+        touch(&extra);
+        assert_eq!(
+            layout()
+                .expand(&[temp.path().to_path_buf()])
+                .expect("expand"),
+            vec![extra]
+        );
+    }
+
+    #[test]
+    fn classifies_local_notations() {
+        assert_eq!(
+            local_variants("myapp.toml"),
+            vec![".myapp.local.toml", "myapp.local.toml", ".myapp.toml"]
+        );
+        assert!(local_variants("myapp").is_empty());
+        assert!(local_variants(".toml").is_empty());
+        assert!(local_variants(".myapp.toml").is_empty());
+        assert!(local_variants("myapp.local.toml").is_empty());
+        assert!(local_variants("MyApp.LOCAL.toml").is_empty());
+        assert_eq!(classify("myapp.toml"), Some(("myapp".to_owned(), 0)));
+        assert_eq!(classify("myapp.local.toml"), Some(("myapp".to_owned(), 2)));
+        assert_eq!(classify("MyApp.LOCAL.toml"), Some(("MyApp".to_owned(), 2)));
+        assert_eq!(classify(".myapp.local.toml"), Some(("myapp".to_owned(), 3)));
+        assert_eq!(classify("a.b.toml"), Some(("a.b".to_owned(), 0)));
+        assert_eq!(classify(".myapp.toml"), Some(("myapp".to_owned(), 1)));
+        assert_eq!(classify("myapp.TOML"), Some(("myapp".to_owned(), 0)));
+        assert_eq!(classify(".local.toml"), Some(("local".to_owned(), 1)));
+        assert_eq!(classify("..toml"), None);
+        assert_eq!(classify(".toml"), None);
+        assert_eq!(classify("myapp.txt"), None);
+        assert_eq!(toml_stem("myapp.txt"), None);
+        assert_eq!(toml_stem(".toml"), None);
+    }
+}

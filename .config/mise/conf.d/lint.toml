@@ -1,6 +1,9 @@
 [tasks.lint]
-description = "Run linter (ruff)"
-run = 'ruff check src/ tests/ --fix --unsafe-fixes'
+description = "Run linters (ruff, clippy)"
+run = [
+  'ruff check src/ tests/ --fix --unsafe-fixes',
+  'cargo clippy --workspace --all-targets -- -D warnings',
+]
 
 [tasks.typecheck]
 description = "Run type checker (ty)"

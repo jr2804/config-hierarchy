@@ -1,8 +1,16 @@
 [tasks.test]
 description = "Run tests with coverage"
-run = "uv run pytest --cov=config_hierarchy"
-sources = ["src/**/*.py", "tests/**/*.py"]
+run = [
+  "uv run maturin develop",
+  "uv run pytest --cov=config_hierarchy",
+  "cargo test --workspace",
+]
+sources = ["src/**/*.py", "tests/**/*.py", "crates/**/*.rs", "Cargo.toml", "Cargo.lock"]
 outputs = ["htmlcov/", ".coverage"]
+
+[tasks.test-rust-cov]
+description = "Run Rust core tests with a 100% line-coverage gate"
+run = "cargo llvm-cov -p config-hierarchy-rs --fail-under-lines 100"
 
 [tasks.all]
 description = "Run all quality checks"
@@ -17,4 +25,4 @@ depends = [
 
 [tasks.clean]
 description = "Clean build artifacts"
-run = ["rm -rf build dist *.egg-info .pytest_cache .coverage htmlcov docs/_build"]
+run = ["rm -rf build dist *.egg-info .pytest_cache .coverage htmlcov docs/_build", "cargo clean"]
