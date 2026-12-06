@@ -28,6 +28,7 @@ rediscover; leave routine history to Git.
 | 2026-12-06 | The interpolation resolver is a trait object (`&dyn Fn`), not a generic closure | A generic closure is compiled once per closure type and llvm-cov counts every instantiation separately, so lines that no test could reach blocked the coverage gate. | `d463278` · [plan](history/2026-12-06-environment-interpolation.md) |
 | 2026-12-06 | `writable_location(scope)` names the shared entry file of a scope, never a local variant and never a drop-in fragment | The write target comes from the same ranking as the reader, so the two cannot drift apart. A writer that keeps the comments and the formatting of the file stays with the caller, so the library does not take on a format-preserving TOML dependency. | 1905ea3 |
 | 2026-12-06 | A layer that does not come from a file carries the reserved origin path `<env:PREFIX>` or `<cli:NAME>` | Every consumer had to invent a sentinel path; making the convention the library's removes the guesswork. An `Origin` type that replaces `path` everywhere stays open as issue #2. | 056e874 |
+| 2026-12-06 | The errors a caller branches on have their own Python type: `UnresolvedVariableError` carries the variable and the file, `UnsupportedFormatError` carries the extension and the file | A consumer maps load failures onto its own error type and needs the variable name programmatically, not in a message it has to parse. Both are `HierarchyError` subclasses, so the change is additive. | be4460d |
 
 ## Record
 

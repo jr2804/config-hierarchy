@@ -146,7 +146,7 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
 3. **Policy stays outside.** The library knows files and tables, never sections such
    as `groups` or `skillset`; those belong to the caller.
 4. **Errors carry the path.** Every `HierarchyError` names the file (or missing path)
-   it came from.
+   it came from; the errors a caller branches on carry their details as attributes.
 5. **100 % coverage is the gate.** `mise test` fails below 100 % Python coverage;
    `mise test-rust-cov` enforces 100 % Rust line coverage. Focused runs need
    `--no-cov`. A generic Rust closure is compiled once per closure type and
