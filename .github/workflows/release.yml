@@ -195,17 +195,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            artifact: linux-x86_64-freethreaded
-          - os: ubuntu-24.04-arm
-            artifact: linux-aarch64-freethreaded
-          - os: macos-15-intel
-            artifact: macos-x86_64-freethreaded
-          - os: macos-latest
-            artifact: macos-arm64-freethreaded
-          - os: windows-latest
-            artifact: windows-x86_64-freethreaded
+        # One wheel per free-threaded minor and per platform. The limited API
+        # has no free-threaded variant, so every combination is its own
+        # version-specific wheel.
+        python: ["3.14t", "3.15t"]
+        os:
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+          - macos-15-intel
+          - macos-latest
+          - windows-latest
 
     runs-on: ${{ matrix.os }}
 
@@ -225,8 +224,8 @@ jobs:
       id: interpreter
       run: |
         set -euo pipefail
-        uv python install 3.14t
-        echo "path=$(uv python find 3.14t)" >> "$GITHUB_OUTPUT"
+        uv python install ${{ matrix.python }}
+        echo "path=$(uv python find ${{ matrix.python }})" >> "$GITHUB_OUTPUT"
 
     - name: Stamp package version
       env:
@@ -251,8 +250,8 @@ jobs:
       uses: dtolnay/rust-toolchain@stable
 
     # The free-threaded build cannot use the limited API, so the wheel is
-    # version-specific (cp314-cp314t) and is built outside the manylinux
-    # container, which has no free-threaded interpreter.
+    # version-specific (cp314-cp314t, cp315-cp315t) and is built outside the
+    # manylinux container, which has no free-threaded interpreter.
     - name: Build the free-threaded wheel
       uses: PyO3/maturin-action@v1
       with:
@@ -262,7 +261,7 @@ jobs:
     - name: Upload wheel
       uses: actions/upload-artifact@v4
       with:
-        name: dist-${{ matrix.artifact }}
+        name: dist-${{ matrix.os }}-freethreaded-${{ matrix.python }}
         path: dist/*
         if-no-files-found: error
 
@@ -345,7 +344,6 @@ jobs:
         test -n "$(find dist -maxdepth 1 -name '*.whl' -print -quit)"
         test -n "$(find dist -maxdepth 1 -name '*.tar.gz' -print -quit)"
         python - <<'PY'
-        import re
         import zipfile
         from pathlib import Path
 
@@ -355,8 +353,9 @@ jobs:
                 names = archive.namelist()
             if not any(name.endswith("config_hierarchy/py.typed") for name in names):
                 raise SystemExit(f"{wheel.name} does not ship py.typed")
-        if not any(re.search(r"-cp3\d+t-", wheel.name) for wheel in wheels):
-            raise SystemExit("no free-threaded wheel was built")
+        for tag in ("-cp314-cp314t-", "-cp315-cp315t-"):
+            if not any(tag in wheel.name for wheel in wheels):
+                raise SystemExit(f"no {tag} wheel was built")
         print(f"py.typed present in {len(wheels)} wheel(s)")
         PY
 

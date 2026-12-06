@@ -118,6 +118,10 @@ jobs:
   freethreaded:
     needs:
     - quality
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.14t", "3.15t"]
     runs-on: ubuntu-latest
 
     steps:
@@ -136,17 +140,17 @@ jobs:
         cache-dependency-glob: pyproject.toml
 
     - name: Install the free-threaded interpreter
-      run: uv python install 3.14t
+      run: uv python install ${{ matrix.python }}
 
     - name: Build the free-threaded wheel
       run: |
         set -euo pipefail
-        uvx --from "maturin>=1.16,<2.0" maturin build --release --out dist --interpreter "$(uv python find 3.14t)"
+        uvx --from "maturin>=1.16,<2.0" maturin build --release --out dist --interpreter "$(uv python find ${{ matrix.python }})"
 
     - name: Install and run the free-threaded wheel
       run: |
         set -euo pipefail
-        uv venv --python 3.14t "$RUNNER_TEMP/ftvenv"
+        uv venv --python ${{ matrix.python }} "$RUNNER_TEMP/ftvenv"
         VIRTUAL_ENV="$RUNNER_TEMP/ftvenv" uv pip install --only-binary=:all: dist/*.whl
         "$RUNNER_TEMP/ftvenv/bin/python" -c "
         import sys
