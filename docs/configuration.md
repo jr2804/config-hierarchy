@@ -136,6 +136,21 @@ is read, so a YAML file reports the format instead of a TOML parse error:
 /path/c.yaml: unsupported config format '.yaml'; only TOML is supported
 ```
 
+### Relative paths
+
+A relative path in a config file is resolved against the directory of the file
+that declared it, not against the working directory:
+
+```python
+overlay = merged.overlay()
+resolved = overlay.resolve_paths({"cache.dir"})
+```
+
+Only the keys the caller names are resolved, because only the caller knows which
+of them are paths. An absolute value is returned unchanged, a value that is not a
+string is left out of the result, and `resolve_path_report()` returns the
+provenance of every key it looked at.
+
 `tables()` and `single()` keep the original table-level model:
 
 - `tables("groups")` keeps the first definition of every table and reports later

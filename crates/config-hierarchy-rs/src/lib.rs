@@ -18,6 +18,6 @@ pub use discovery::{Hierarchy, Location, Scope, expand};
 pub use error::Error;
 pub use indexmap::IndexMap;
 pub use loading::{
-    ConfigFile, Duplicate, MergedConfig, Overlay, Overridden, Setting, Single, SingleEntry,
-    TableAccess, TableEntry, Tables, TomlAccess, load,
+    ConfigFile, Duplicate, MergedConfig, Overlay, Overridden, ResolvedPath, Setting, Single,
+    SingleEntry, TableAccess, TableEntry, Tables, TomlAccess, load, resolve_paths_with,
 };

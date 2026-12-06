@@ -1,6 +1,7 @@
 //! Read configuration files and merge their tables, keeping provenance.
 
-use std::path::{Path, PathBuf};
+use std::collections::BTreeSet;
+use std::path::{Component, Path, PathBuf};
 
 use indexmap::IndexMap;
 
@@ -68,6 +69,19 @@ pub struct Overlay<T, V> {
     pub settings: Vec<Setting<V>>,
 }
 
+/// One path value resolved against the file that declared it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedPath {
+    /// Dotted key path.
+    pub key: String,
+    /// The resolved path; an absolute value is returned unchanged.
+    pub value: PathBuf,
+    /// The file that declared the value.
+    pub path: Option<PathBuf>,
+    /// `true` when the value was relative and joined to the declaring file.
+    pub resolved: bool,
+}
+
 /// A single table and the file that defined it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SingleEntry<V> {
@@ -125,6 +139,11 @@ pub trait TableAccess {
     fn insert(&self, table: &mut Self::Table, key: String, value: Self::Value);
     /// Wrap a table as a value.
     fn table_into_value(&self, table: Self::Table) -> Self::Value;
+    /// The value as a string, when it is one.
+    ///
+    /// An access that has no string values leaves the path resolution
+    /// without candidates.
+    fn as_str(&self, value: &Self::Value) -> Option<String>;
 }
 
 /// [`TableAccess`] for [`toml::Table`].
@@ -160,6 +179,10 @@ impl TableAccess for TomlAccess {
 
     fn table_into_value(&self, table: Self::Table) -> Self::Value {
         toml::Value::Table(table)
+    }
+
+    fn as_str(&self, value: &Self::Value) -> Option<String> {
+        value.as_str().map(ToOwned::to_owned)
     }
 }
 
@@ -390,6 +413,70 @@ impl MergedConfig<toml::Table> {
     }
 }
 
+impl Overlay<toml::Table, toml::Value> {
+    /// Resolve the relative paths of the given keys against their declaring
+    /// files.
+    ///
+    /// Only the given keys are considered, because only the caller knows
+    /// which of them are paths. A relative value is joined to the directory of
+    /// the file that declared it; an absolute value is returned unchanged. A
+    /// value that is not a string is left out of the result.
+    #[must_use]
+    pub fn resolve_paths(&self, keys: &BTreeSet<String>) -> Vec<ResolvedPath> {
+        resolve_paths_with(&TomlAccess, &self.settings, keys)
+    }
+}
+
+/// Resolve the relative paths of the given keys against their declaring files.
+///
+/// The result holds one entry per key whose winning value is a string.
+pub fn resolve_paths_with<A, V>(
+    access: &A,
+    settings: &[Setting<V>],
+    keys: &BTreeSet<String>,
+) -> Vec<ResolvedPath>
+where
+    A: TableAccess<Value = V>,
+{
+    settings
+        .iter()
+        .filter(|setting| keys.contains(&setting.key))
+        .filter_map(|setting| {
+            let text = access.as_str(&setting.value)?;
+            let value = Path::new(&text);
+            let declaring = setting.path.as_path();
+            let base = declaring
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty());
+            let resolved = match (base, value.is_relative()) {
+                (Some(base), true) => Some(collapse(&base.join(value))),
+                _ => None,
+            };
+            Some(ResolvedPath {
+                key: setting.key.clone(),
+                value: resolved.clone().unwrap_or_else(|| value.to_path_buf()),
+                path: Some(declaring.to_path_buf()),
+                resolved: resolved.is_some(),
+            })
+        })
+        .collect()
+}
+
+/// Collapse the `..` segments of a path, without touching the file system.
+fn collapse(path: &Path) -> PathBuf {
+    let mut collapsed = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                collapsed.pop();
+            }
+            Component::CurDir => {}
+            other => collapsed.push(other.as_os_str()),
+        }
+    }
+    collapsed
+}
+
 /// Read every TOML file, keeping the order it was given in.
 ///
 /// The first file in the list has the highest precedence: a key that several
@@ -556,19 +643,124 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let yaml = write(&temp.path().join("c.yaml"), "crawl:\n");
         let error = load(std::slice::from_ref(&yaml)).expect_err("format error");
-        assert!(error.to_string().contains("unsupported config format '.yaml'"));
+        assert!(
+            error
+                .to_string()
+                .contains("unsupported config format '.yaml'")
+        );
         assert!(error.to_string().contains("only TOML is supported"));
         assert!(error.to_string().contains(&yaml.display().to_string()));
 
         let json = write(&temp.path().join("c.json"), "{}\n");
         let error = load(std::slice::from_ref(&json)).expect_err("format error");
-        assert!(error.to_string().contains("unsupported config format '.json'"));
+        assert!(
+            error
+                .to_string()
+                .contains("unsupported config format '.json'")
+        );
 
         // A file without an extension and a hidden `.toml` are still TOML.
         let plain = write(&temp.path().join("config"), "a = 1\n");
-        assert_eq!(load(std::slice::from_ref(&plain)).expect("load").files.len(), 1);
+        assert_eq!(
+            load(std::slice::from_ref(&plain))
+                .expect("load")
+                .files
+                .len(),
+            1
+        );
         let hidden = write(&temp.path().join(".toml"), "a = 1\n");
-        assert_eq!(load(std::slice::from_ref(&hidden)).expect("load").files.len(), 1);
+        assert_eq!(
+            load(std::slice::from_ref(&hidden))
+                .expect("load")
+                .files
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn resolves_relative_paths_against_the_declaring_file() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let project = write(
+            &temp.path().join("project/config.toml"),
+            "[cache]\ndir = '.cache'\nabs = '/srv/cache'\nport = 8080\n",
+        );
+        let user = write(
+            &temp.path().join("home/.config/app/config.toml"),
+            "[cache]\ndir = 'cache'\n",
+        );
+        let merged = load(&[project.clone(), user]).expect("load");
+        let overlay = merged.overlay();
+        let keys: BTreeSet<String> = ["cache.dir", "cache.abs", "cache.port"]
+            .iter()
+            .map(|key| (*key).to_owned())
+            .collect();
+        let resolved = overlay.resolve_paths(&keys);
+        assert_eq!(resolved.len(), 2);
+        assert_eq!(resolved[0].key, "cache.dir");
+        assert!(resolved[0].resolved);
+        assert_eq!(
+            resolved[0].value,
+            temp.path().join("project/.cache"),
+            "the value resolves against the file that declared it"
+        );
+        assert_eq!(resolved[0].path, Some(project.clone()));
+        assert_eq!(resolved[1].key, "cache.abs");
+        assert!(!resolved[1].resolved);
+        assert_eq!(resolved[1].value, PathBuf::from("/srv/cache"));
+    }
+
+    #[test]
+    fn collapses_parent_segments_and_skips_keys_without_a_string() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let file = write(
+            &temp.path().join("project/config.toml"),
+            "[cache]\ndir = '../shared/cache'\nport = 8080\n",
+        );
+        let merged = load(&[file]).expect("load");
+        let overlay = merged.overlay();
+        let keys: BTreeSet<String> = ["cache.dir", "cache.port", "other.key"]
+            .iter()
+            .map(|key| (*key).to_owned())
+            .collect();
+        let resolved = overlay.resolve_paths(&keys);
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].value, temp.path().join("shared/cache"));
+        assert_eq!(
+            resolved[0].path,
+            Some(temp.path().join("project/config.toml"))
+        );
+    }
+
+    #[test]
+    fn collapses_the_current_directory_segment() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let file = write(
+            &temp.path().join("project/config.toml"),
+            "[cache]\ndir = './cache'\n",
+        );
+        let merged = load(&[file]).expect("load");
+        let overlay = merged.overlay();
+        let keys: BTreeSet<String> = ["cache.dir"].iter().map(|key| (*key).to_owned()).collect();
+        let resolved = overlay.resolve_paths(&keys);
+        assert_eq!(resolved[0].value, temp.path().join("project/cache"));
+        assert_eq!(collapse(Path::new("./cache")), PathBuf::from("cache"));
+    }
+
+    #[test]
+    fn resolves_nothing_without_a_file_origin() {
+        let settings = vec![Setting {
+            key: "cache.dir".to_owned(),
+            value: toml::Value::String(".cache".to_owned()),
+            path: PathBuf::from("config.toml"),
+            overridden: Vec::new(),
+        }];
+        let keys: BTreeSet<String> = ["cache.dir"].iter().map(|key| (*key).to_owned()).collect();
+        let resolved = resolve_paths_with(&TomlAccess, &settings, &keys);
+        assert_eq!(resolved.len(), 1);
+        assert!(!resolved[0].resolved);
+        assert_eq!(resolved[0].value, PathBuf::from(".cache"));
+        assert_eq!(resolved[0].path, Some(PathBuf::from("config.toml")));
     }
 
     #[test]

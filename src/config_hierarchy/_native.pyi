@@ -53,3 +53,7 @@ def overlay(
     dict[str, Any],
     list[tuple[str, Any, Path, list[tuple[Any, Path]]]],
 ]: ...
+def resolve_paths(
+    settings: Sequence[tuple[str, Any, Path]],
+    keys: Sequence[str],
+) -> list[tuple[str, str, str | None, bool]]: ...

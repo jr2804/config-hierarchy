@@ -126,6 +126,8 @@ for setting in overlay.settings:
 - `MergedConfig.overlay()` deep-merges the whole hierarchy. `Overlay.data` is the
   merged table; `Overlay.settings` records the winning value, its file, and every
   value it overrode.
+- `Overlay.resolve_paths()` resolves the relative paths of the keys you name
+  against the file that declared them.
 
 Errors (unreadable file, invalid TOML, wrong shape, missing path) raise
 `HierarchyError` with the path in the message. Policy — which sections exist, what

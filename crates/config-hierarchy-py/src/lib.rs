@@ -6,10 +6,12 @@
 
 #![allow(clippy::needless_pass_by_value, clippy::used_underscore_items)]
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use config_hierarchy::{
-    ConfigFile, Hierarchy, MergedConfig, TableAccess, expand as expand_core, load as load_core,
+    ConfigFile, Hierarchy, MergedConfig, Setting, TableAccess, expand as expand_core,
+    load as load_core, resolve_paths_with as resolve_paths_core,
 };
 use pyo3::create_exception;
 use pyo3::exceptions::PyException;
@@ -98,6 +100,15 @@ impl TableAccess for PyAccess<'_> {
 
     fn table_into_value(&self, table: Self::Table) -> Self::Value {
         table
+    }
+
+    fn as_str(&self, value: &Self::Value) -> Option<String> {
+        value
+            .0
+            .bind(self.py)
+            .cast::<PyString>()
+            .ok()
+            .and_then(|text| text.to_str().ok().map(ToOwned::to_owned))
     }
 }
 
@@ -344,6 +355,36 @@ fn toml_to_py(py: Python<'_>, value: &toml::Value) -> PyResult<PyValue> {
     }
 }
 
+#[pyfunction]
+fn resolve_paths(
+    py: Python<'_>,
+    settings: Vec<(String, Py<PyAny>, PathBuf)>,
+    keys: Vec<String>,
+) -> Vec<(String, String, Option<String>, bool)> {
+    let access = PyAccess { py };
+    let wanted: BTreeSet<String> = keys.into_iter().collect();
+    let settings: Vec<Setting<PyValue>> = settings
+        .into_iter()
+        .map(|(key, value, path)| Setting {
+            key,
+            value: PyValue(value),
+            path,
+            overridden: Vec::new(),
+        })
+        .collect();
+    resolve_paths_core(&access, &settings, &wanted)
+        .into_iter()
+        .map(|entry| {
+            (
+                entry.key,
+                entry.value.to_string_lossy().into_owned(),
+                entry.path.map(|path| path.to_string_lossy().into_owned()),
+                entry.resolved,
+            )
+        })
+        .collect()
+}
+
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("NativeError", module.py().get_type::<NativeError>())?;
@@ -354,5 +395,6 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(tables, module)?)?;
     module.add_function(wrap_pyfunction!(single, module)?)?;
     module.add_function(wrap_pyfunction!(overlay, module)?)?;
+    module.add_function(wrap_pyfunction!(resolve_paths, module)?)?;
     Ok(())
 }

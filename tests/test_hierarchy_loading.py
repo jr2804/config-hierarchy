@@ -44,6 +44,29 @@ def test_load_rejects_other_formats(tmp_path: Path) -> None:
     assert load([plain]).files[0].path == plain
 
 
+def test_resolve_paths_against_the_declaring_file(tmp_path: Path) -> None:
+    project = write(tmp_path / "project" / "config.toml", "[cache]\ndir = '.cache'\nabs = '/srv/cache'\nport = 8080\n")
+    user = write(tmp_path / "home" / ".config" / "app" / "config.toml", "[cache]\ndir = 'cache'\n")
+    overlay = load([project, user]).overlay()
+
+    resolved = overlay.resolve_paths({"cache.dir", "cache.abs", "cache.port"})
+    assert resolved["cache.dir"] == tmp_path / "project" / ".cache"
+    assert resolved["cache.abs"] == Path("/srv/cache")
+    assert "cache.port" not in resolved
+
+
+def test_resolve_path_report_keeps_the_provenance(tmp_path: Path) -> None:
+    project = write(tmp_path / "project" / "config.toml", "[cache]\ndir = '../shared/cache'\n")
+    overlay = load([project]).overlay()
+
+    report = overlay.resolve_path_report({"cache.dir"})
+    assert len(report) == 1
+    assert report[0].key == "cache.dir"
+    assert report[0].resolved is True
+    assert report[0].value == tmp_path / "shared" / "cache"
+    assert report[0].path == project
+
+
 def test_tables_merge_in_order(tmp_path: Path) -> None:
     first = write(tmp_path / "a.toml", "[groups.x]\nsources = ['one']\n")
     second = write(tmp_path / "b.toml", "[groups.y]\nsources = ['two']\n")

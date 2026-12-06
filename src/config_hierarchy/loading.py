@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -64,11 +64,50 @@ class Setting:
 
 
 @dataclass(frozen=True)
+class ResolvedPath:
+    """One path value resolved against the file that declared it."""
+
+    key: str
+    value: Path
+    path: Path | None
+    resolved: bool
+
+
+@dataclass(frozen=True)
 class Overlay:
     """The deep-merged configuration plus the provenance of every value."""
 
     data: Mapping[str, Any]
     settings: tuple[Setting, ...]
+
+    def resolve_paths(self, keys: Iterable[str]) -> dict[str, Path]:
+        """The resolved paths of the given keys.
+
+        A relative value is joined to the directory of the file that declared
+        it; an absolute value is returned unchanged. Keys whose winning value
+        is not a string are left out of the result.
+        """
+        return {entry.key: entry.value for entry in self.resolve_path_report(keys)}
+
+    def resolve_path_report(self, keys: Iterable[str]) -> tuple[ResolvedPath, ...]:
+        """One entry per key whose winning value is a string.
+
+        `resolved` is `False` when the value was absolute or has no file to
+        resolve against.
+        """
+        entries = _native.resolve_paths(
+            [(setting.key, setting.value, setting.path) for setting in self.settings],
+            list(keys),
+        )
+        return tuple(
+            ResolvedPath(
+                key=key,
+                value=Path(value),
+                path=Path(path) if path is not None else None,
+                resolved=resolved,
+            )
+            for key, value, path, resolved in entries
+        )
 
 
 @dataclass(frozen=True)

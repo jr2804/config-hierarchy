@@ -5,7 +5,7 @@ from __future__ import annotations
 from .__about__ import __version__
 from .discovery import Hierarchy, Location
 from .errors import HierarchyError
-from .loading import ConfigFile, Duplicate, MergedConfig, Overlay, Overridden, Setting, SingleEntry, TableEntry, load
+from .loading import ConfigFile, Duplicate, MergedConfig, Overlay, Overridden, ResolvedPath, Setting, SingleEntry, TableEntry, load
 
 __all__ = [
     "ConfigFile",
@@ -16,6 +16,7 @@ __all__ = [
     "MergedConfig",
     "Overlay",
     "Overridden",
+    "ResolvedPath",
     "Setting",
     "SingleEntry",
     "TableEntry",
