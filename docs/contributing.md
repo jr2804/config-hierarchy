@@ -14,9 +14,11 @@ git clone https://github.com/jr2804/config-hierarchy.git
 cd config-hierarchy
 
 # Install the pinned tool versions (ruff, ty, rumdl, pyreorder, rust, ...).
-# Then sync the dev dependencies declared in pyproject.toml and build the
-# native extension. (`mise install` only installs the tools; `mise dev` is the
-# task that syncs Python dev deps and builds the extension.)
+# Then sync the dev dependencies declared in pyproject.toml and add the Rust
+# components the tasks need (clippy, rustfmt, llvm-tools-preview); mise
+# installs Rust with a minimal profile. (`mise install` only installs the
+# tools; `mise dev` is the task that syncs the Python dev deps and prepares
+# the Rust toolchain.)
 mise install
 mise dev
 ```

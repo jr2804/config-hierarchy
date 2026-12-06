@@ -1,6 +1,11 @@
 [tasks.dev]
 description = "Install development dependencies"
-run = "uv sync -U --dev --all-extras --all-groups"
+run = [
+  # mise installs Rust with a minimal profile, so clippy, rustfmt and the
+  # coverage tools have to be added explicitly.
+  "mise exec -- rustup component add clippy rustfmt llvm-tools-preview",
+  "uv sync -U --dev --all-extras --all-groups",
+]
 
 [tasks.build]
 description = "Build and install the native extension"

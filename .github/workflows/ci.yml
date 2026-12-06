@@ -54,14 +54,14 @@ jobs:
     - name: Install dependencies
       run: mise dev
 
+    - name: Install Rust components
+      run: mise exec -- rustup component add clippy rustfmt llvm-tools-preview
+
     - name: Run linter
       run: mise lint
 
     - name: Check spelling
       run: mise spell
-
-    - name: Install Rust coverage tools
-      run: mise exec -- rustup component add llvm-tools-preview
 
     - name: Run Rust coverage
       run: mise test-rust-cov
