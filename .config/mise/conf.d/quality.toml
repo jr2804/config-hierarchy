@@ -5,7 +5,19 @@ run = [
   "uv run pytest --cov=config_hierarchy",
   "cargo test --workspace",
 ]
-sources = ["src/**/*.py", "tests/**/*.py", "crates/**/*.rs", "Cargo.toml", "Cargo.lock"]
+# Every input that can change a test outcome belongs here: the Python sources,
+# the Rust sources, the crate manifests (the ABI feature lives there) and the
+# packaging metadata (build backend, pytest and coverage settings).
+sources = [
+  "src/**/*.py",
+  "tests/**/*.py",
+  "crates/**/*.rs",
+  "crates/**/Cargo.toml",
+  "Cargo.toml",
+  "Cargo.lock",
+  "pyproject.toml",
+  "uv.lock",
+]
 outputs = ["htmlcov/", ".coverage"]
 
 [tasks.test-rust-cov]
