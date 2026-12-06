@@ -392,6 +392,10 @@ impl MergedConfig<toml::Table> {
 
 /// Read every TOML file, keeping the order it was given in.
 ///
+/// Later merges follow **first-file-wins** precedence: when multiple files
+/// define the same key, the value from the earliest path in `paths` takes
+/// priority over later ones (for example, `paths[0]` overrides `paths[1]`).
+///
 /// # Errors
 ///
 /// Returns [`Error::Read`] or [`Error::Parse`] with the failing path.
