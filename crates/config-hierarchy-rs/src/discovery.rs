@@ -94,6 +94,9 @@ impl Hierarchy {
     /// Project and user config live in `.config/<name>/`; the machine-wide
     /// config lives in `/etc/<name>/`; the project also has a `<name>.toml`
     /// file. Parent directories are searched.
+    ///
+    /// [`Self::with_parent_search`] stops the parent search and
+    /// [`Self::without_system_dir`] drops the machine-wide scope.
     #[must_use]
     pub fn for_app(name: &str) -> Self {
         Self::for_app_in(name, "/etc")
@@ -127,6 +130,13 @@ impl Hierarchy {
     #[must_use]
     pub fn with_system_dir(mut self, system_dir: impl Into<PathBuf>) -> Self {
         self.system_dir = Some(system_dir.into());
+        self
+    }
+
+    /// Drop the machine-wide scope, leaving project and user scopes only.
+    #[must_use]
+    pub fn without_system_dir(mut self) -> Self {
+        self.system_dir = None;
         self
     }
 
@@ -743,6 +753,22 @@ mod tests {
                 cwd.join("myapp.toml"),
             ]
         );
+    }
+
+    #[test]
+    fn drops_the_machine_wide_scope() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cwd = temp.path().join("project");
+        let home = temp.path().join("home");
+        let project = cwd.join(".config/demo/config.toml");
+        let machine = temp.path().join("etc/demo/config.toml");
+        touch(&project);
+        touch(&machine);
+        let hierarchy = Hierarchy::for_app("demo")
+            .with_parent_search(false)
+            .without_system_dir();
+        assert_eq!(hierarchy.system_dir, None);
+        assert_eq!(hierarchy.discover_in(&cwd, &home), vec![project]);
     }
 
     #[test]

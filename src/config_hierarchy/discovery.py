@@ -63,21 +63,25 @@ class Hierarchy:
         cls,
         name: str,
         *,
-        system_root: Path = Path("/etc"),
+        system_root: Path | None = Path("/etc"),
         project_files: tuple[str, ...] | None = None,
+        search_parents: bool = True,
     ) -> Hierarchy:
         """The default layout for an application called `name`.
 
         Project and user config live in `.config/<name>/`, the machine-wide config in
         `<system_root>/<name>/`, and the project directory also holds `<name>.toml`.
         Parent directories are searched up to the filesystem root.
+
+        `system_root=None` drops the machine-wide scope, and `search_parents=False`
+        limits project discovery to the working directory.
         """
         return cls(
             project_dir=Path(".config") / name,
             user_dir=Path(".config") / name,
             project_files=(f"{name}.toml",) if project_files is None else project_files,
-            system_dir=system_root / name,
-            search_parents=True,
+            system_dir=None if system_root is None else system_root / name,
+            search_parents=search_parents,
         )
 
     def _arguments(self, cwd: Path | None, home: Path | None) -> tuple[Path, Path, Path | None, list[str], str, str, bool, Path, Path]:

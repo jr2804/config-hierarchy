@@ -90,6 +90,24 @@ def test_for_app_defaults() -> None:
     assert Hierarchy.for_app("myapp", system_root=Path("/opt"), project_files=()).project_files == ()
 
 
+def test_for_app_can_drop_parent_search_and_system_scope(tmp_path: Path) -> None:
+    cwd = tmp_path / "repo" / "nested"
+    home = tmp_path / "home"
+    parent = write(tmp_path / "repo" / ".config" / "demo" / "config.toml")
+    child = write(cwd / ".config" / "demo" / "config.toml")
+    machine = write(tmp_path / "etc" / "demo" / "config.toml")
+
+    hierarchy = Hierarchy.for_app("demo", search_parents=False, system_root=None)
+    assert hierarchy.system_dir is None
+    assert hierarchy.search_parents is False
+    assert hierarchy.discover(cwd=cwd, home=home) == [child]
+    scopes = {location.scope for location in hierarchy.locations(cwd=cwd, home=home)}
+    assert scopes == {"project", "user"}
+
+    default = Hierarchy.for_app("demo", system_root=tmp_path / "etc")
+    assert default.discover(cwd=cwd, home=home) == [child, parent, machine]
+
+
 def test_project_file_variants_keep_their_own_group(tmp_path: Path) -> None:
     cwd = tmp_path / "project"
     home = tmp_path / "home"
