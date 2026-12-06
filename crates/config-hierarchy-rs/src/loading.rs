@@ -392,6 +392,11 @@ impl MergedConfig<toml::Table> {
 
 /// Read every TOML file, keeping the order it was given in.
 ///
+/// The first file in the list has the highest precedence: a key that several
+/// files set keeps the value of the first one, and every later definition is
+/// reported as overridden. `load([a, b])` and `load([b, a])` therefore return
+/// different winners.
+///
 /// # Errors
 ///
 /// Returns [`Error::Read`] or [`Error::Parse`] with the failing path.

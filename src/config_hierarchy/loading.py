@@ -126,7 +126,12 @@ class MergedConfig:
 
 
 def load(paths: Sequence[Path]) -> MergedConfig:
-    """Read every TOML file, keeping the order it was given in."""
+    """Read every TOML file, keeping the order it was given in.
+
+    The first file has the highest precedence: a key that several files set keeps the
+    value of the first one, and every later definition is reported as overridden.
+    `load([a, b])` and `load([b, a])` therefore return different winners.
+    """
     try:
         native_files = _native.load(list(paths))
     except _native.NativeError as exc:
