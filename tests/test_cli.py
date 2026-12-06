@@ -79,6 +79,16 @@ def test_doctor_json_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
     assert report["problems"] == []
 
 
+def test_doctor_project_file_adds_to_the_default_project_files(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    extra = write(tmp_path / "project" / "extra.toml", "[tools]\npython = '3.13'\n")
+    default = write(tmp_path / "project" / "demo.toml", "[tools]\nnode = '25'\n")
+
+    assert main(arguments(tmp_path, "doctor", "--project-file", "extra.toml", "--json")) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert [entry["path"] for entry in report["files"] if entry["exists"]] == [str(extra), str(default)]
+    assert [setting["key"] for setting in report["settings"]] == ["tools.python", "tools.node"]
+
+
 def test_doctor_without_any_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(arguments(tmp_path)) == 0
     out = capsys.readouterr().out

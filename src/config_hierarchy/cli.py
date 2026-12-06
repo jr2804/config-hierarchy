@@ -42,11 +42,15 @@ def doctor(
     json_output: Annotated[bool, Parameter(name="--json")] = False,
 ) -> int:
     """List the config files an application finds and the values they set."""
+    # The default project file stays in the report; the explicitly requested
+    # files come first, because the first file has the highest precedence.
+    default_files = (f"{name}.toml",)
+    project_files = (*project_file, *default_files) if project_file else default_files
     hierarchy = replace(
         Hierarchy.for_app(
             name,
             system_root=system_root,
-            project_files=tuple(project_file) if project_file else None,
+            project_files=project_files,
         ),
         entry=entry,
         dropins=dropins,
