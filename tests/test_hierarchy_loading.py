@@ -45,13 +45,19 @@ def test_load_rejects_other_formats(tmp_path: Path) -> None:
 
 
 def test_resolve_paths_against_the_declaring_file(tmp_path: Path) -> None:
-    project = write(tmp_path / "project" / "config.toml", "[cache]\ndir = '.cache'\nabs = '/srv/cache'\nport = 8080\n")
+    # The absolute path is built from the temporary directory, because a path
+    # like `/srv/cache` is rooted but not absolute on Windows.
+    absolute = tmp_path / "srv" / "cache"
+    project = write(
+        tmp_path / "project" / "config.toml",
+        f"[cache]\ndir = '.cache'\nabs = '{absolute}'\nport = 8080\n",
+    )
     user = write(tmp_path / "home" / ".config" / "app" / "config.toml", "[cache]\ndir = 'cache'\n")
     overlay = load([project, user]).overlay()
 
     resolved = overlay.resolve_paths({"cache.dir", "cache.abs", "cache.port"})
     assert resolved["cache.dir"] == tmp_path / "project" / ".cache"
-    assert resolved["cache.abs"] == Path("/srv/cache")
+    assert resolved["cache.abs"] == absolute
     assert "cache.port" not in resolved
 
 

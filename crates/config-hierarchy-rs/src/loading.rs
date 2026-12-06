@@ -818,9 +818,15 @@ mod tests {
     #[test]
     fn resolves_relative_paths_against_the_declaring_file() {
         let temp = tempfile::tempdir().expect("tempdir");
+        // The absolute path is built from the temporary directory, because a
+        // path like `/srv/cache` is rooted but not absolute on Windows.
+        let absolute = temp.path().join("srv").join("cache");
         let project = write(
             &temp.path().join("project/config.toml"),
-            "[cache]\ndir = '.cache'\nabs = '/srv/cache'\nport = 8080\n",
+            &format!(
+                "[cache]\ndir = '.cache'\nabs = '{}'\nport = 8080\n",
+                absolute.display()
+            ),
         );
         let user = write(
             &temp.path().join("home/.config/app/config.toml"),
@@ -844,7 +850,7 @@ mod tests {
         assert_eq!(resolved[0].path, Some(project.clone()));
         assert_eq!(resolved[1].key, "cache.abs");
         assert!(!resolved[1].resolved);
-        assert_eq!(resolved[1].value, PathBuf::from("/srv/cache"));
+        assert_eq!(resolved[1].value, absolute);
     }
 
     #[test]
