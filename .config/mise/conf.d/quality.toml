@@ -10,6 +10,7 @@ run = [
 # packaging metadata (build backend, pytest and coverage settings).
 sources = [
   "src/**/*.py",
+  "src/**/*.typed",
   "tests/**/*.py",
   "crates/**/*.rs",
   "crates/**/Cargo.toml",

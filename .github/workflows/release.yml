@@ -264,6 +264,18 @@ jobs:
         ls -l dist
         test -n "$(find dist -maxdepth 1 -name '*.whl' -print -quit)"
         test -n "$(find dist -maxdepth 1 -name '*.tar.gz' -print -quit)"
+        python - <<'PY'
+        import zipfile
+        from pathlib import Path
+
+        wheels = sorted(Path("dist").glob("*.whl"))
+        for wheel in wheels:
+            with zipfile.ZipFile(wheel) as archive:
+                names = archive.namelist()
+            if not any(name.endswith("config_hierarchy/py.typed") for name in names):
+                raise SystemExit(f"{wheel.name} does not ship py.typed")
+        print(f"py.typed present in {len(wheels)} wheel(s)")
+        PY
 
     - name: Publish to PyPI
       uses: pypa/gh-action-pypi-publish@release/v1
