@@ -140,14 +140,18 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
    up, then user, then system; `expand()` keeps the caller's order, `load()` and
    `tables()` keep the first definition, `single()` the closest one. Within a
    directory, the local variants of a file outrank its shared file, and `conf.d`
-   fragments load before the entry. Never sort or reorder silently.
+   fragments load before the entry. A layer that does not come from a file
+   (`env_layer()`, `cli_layer()`) keeps the caller's order. Never sort or reorder
+   silently.
 3. **Policy stays outside.** The library knows files and tables, never sections such
    as `groups` or `skillset`; those belong to the caller.
 4. **Errors carry the path.** Every `HierarchyError` names the file (or missing path)
    it came from.
 5. **100 % coverage is the gate.** `mise test` fails below 100 % Python coverage;
    `mise test-rust-cov` enforces 100 % Rust line coverage. Focused runs need
-   `--no-cov`.
+   `--no-cov`. A generic Rust closure is compiled once per closure type and
+   llvm-cov counts every instantiation on its own, so a resolver the gate must
+   see is taken as `&dyn Fn`.
 6. **Windows fixtures use `newline="\n"`.** CRLF breaks the exact-content asserts.
 7. **Python 3.13 is the floor; Rust 1.85 is the floor.** Go through `uv`/`mise`,
    not the system interpreter.
