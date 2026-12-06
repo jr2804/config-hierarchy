@@ -57,6 +57,9 @@ myapp.local.toml
 myapp.toml          lowest
 ```
 
+The rule is per file: every configured file keeps its own group, so the shared file
+of the first configured file outranks the local variants of the second one.
+
 The same rule applies to `config.toml` and to fragments in `conf.d`. Fragments are
 sorted by name so the alphabetically last fragment wins; the local variant stays in
 its fragment's slot, above the shared file it belongs to.
@@ -100,10 +103,15 @@ for setting in overlay.settings:
 ```
 
 - `Hierarchy.discover()` returns the files that exist, in precedence order.
+- `Hierarchy.for_app()` takes `search_parents=False` and `system_root=None` for a
+  project-and-user-only layout.
 - `Hierarchy.locations()` returns every candidate, including missing files and its
   `scope`/`local`/`dropin` flags; the doctor CLI uses it.
 - `Hierarchy.expand()` expands explicit files or directories (`config.toml`, its
   local variants, sibling `*.toml`, then `conf.d/*.toml`).
+- `load(paths)` reads the files in the given order; the first file has the highest
+  precedence, so a key that several files set keeps the value of the first one and
+  every later definition is reported as overridden.
 - `MergedConfig.tables()` merges named tables and reports duplicates with both
   origins instead of silently overriding them.
 - `MergedConfig.single()` returns the highest-precedence table plus every
@@ -128,7 +136,7 @@ file contributes, the overrides, and any parse or read problems. It exits `1` wh
 found file cannot be read or parsed. Useful options:
 
 - `--cwd`, `--home`, `--system-root` override the scopes.
-- `--project-file NAME` adds a project file; it can be repeated.
+- `--project-file NAME` adds a project file to the default one; it can be repeated.
 - `--entry NAME` and `--dropins NAME` change the config file and fragment directory.
 - `--no-parents` limits project discovery to the working directory.
 - `--json` emits the same report for tooling.
@@ -153,7 +161,7 @@ let overlay = merged.overlay();             // overlay.table, overlay.settings
 `Hierarchy::for_app_in("myapp", "/opt")` changes the machine-wide root.
 `Hierarchy::new(project_dir, user_dir)` builds a custom layout and defaults to
 current-directory-only discovery; add `.with_parent_search(true)` for the mise
-behavior.
+behavior, and `.without_system_dir()` to drop the machine-wide scope.
 
 The Rust crate is [`config-hierarchy-rs`](https://crates.io/crates/config-hierarchy-rs).
 It exposes the same discovery, expansion and merge model with `PathBuf` paths and

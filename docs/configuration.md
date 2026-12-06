@@ -26,6 +26,20 @@ returns existing files in that order, so the first file is the highest precedenc
 `system_root` changes the machine-wide root; `Hierarchy.for_app("myapp",
 system_root=Path("/opt"))` reads `/opt/myapp`.
 
+`system_root=None` drops the machine-wide scope, and `search_parents=False` limits
+project discovery to the working directory:
+
+```python
+hierarchy = Hierarchy.for_app(
+    "myapp",
+    search_parents=False,
+    system_root=None,
+)
+```
+
+The Rust core spells the same layout with the builder methods
+`.with_parent_search(false)` and `.without_system_dir()`.
+
 ### Precedence
 
 Within one directory:
@@ -34,6 +48,9 @@ Within one directory:
 2. `name.local.toml`
 3. `.name.toml`
 4. `name.toml`
+
+The rule is per file: every configured file keeps its own group, so the shared file
+of the first configured file ranks above the local variants of the second one.
 
 `conf.d` fragments load below the directory entry. Fragments are sorted by name,
 so the alphabetically last fragment wins. A local fragment stays in its fragment's
@@ -49,8 +66,8 @@ conf.d/10-a.toml
 
 The same rule applies to `config.toml` and to project files such as `myapp.toml`.
 In merge order (lowest to highest), that is system, then user, then project
-directories from the root down to the working directory, with local variants before
-shared files and `conf.d` fragments before the directory entry.
+directories from the root down to the working directory, with the local variants of
+a file before its shared file and `conf.d` fragments before the directory entry.
 
 ### Local files
 
@@ -95,6 +112,10 @@ for setting in overlay.settings:
         print("  was", old.value, "from", old.path)
 ```
 
+`load(paths)` reads the files in the order it was given: the first file has the
+highest precedence, so a key that several files set keeps the value of the first one
+and every later definition is reported as overridden.
+
 `tables()` and `single()` keep the original table-level model:
 
 - `tables("groups")` keeps the first definition of every table and reports later
@@ -116,8 +137,9 @@ uv run config-hierarchy doctor --name myapp --json
 `doctor` (alias `check`) lists the files that exist, the settings they set, the
 values they override, and any read or parse errors. It exits `1` if a found file
 cannot be loaded. `--no-parents` restricts project discovery to the working
-directory; the other options (`--cwd`, `--home`, `--system-root`, `--project-file`,
-`--entry`, `--dropins`) match the library fields.
+directory; `--project-file` adds a file to the default project files and can be
+repeated; the other options (`--cwd`, `--home`, `--system-root`, `--entry`,
+`--dropins`) match the library fields.
 
 ### Rust
 
@@ -136,4 +158,5 @@ for setting in &overlay.settings {
 
 `Hierarchy::new(project_dir, user_dir)` builds a custom layout without parent
 search; add `.with_parent_search(true)` to walk up to the filesystem root.
-`Hierarchy::for_app_in("myapp", "/opt")` changes the machine-wide root.
+`Hierarchy::for_app_in("myapp", "/opt")` changes the machine-wide root, and
+`.without_system_dir()` drops that scope.
