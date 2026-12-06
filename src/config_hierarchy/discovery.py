@@ -100,19 +100,6 @@ class Hierarchy:
             search_parents=search_parents,
         )
 
-    @staticmethod
-    def _user_dir(name: str, xdg_config_home: Path | None, use_xdg: bool) -> Path:
-        """The user scope directory, honouring the XDG config home."""
-        if not use_xdg:
-            return Path(".config") / name
-        root = xdg_config_home
-        if root is None:
-            value = os.environ.get("XDG_CONFIG_HOME", "")
-            if value:
-                candidate = Path(value)
-                root = candidate if candidate.is_absolute() else None
-        return Path(".config") / name if root is None else root / name
-
     def _arguments(self, cwd: Path | None, home: Path | None) -> tuple[Path, Path, Path | None, list[str], str, str, bool, Path, Path]:
         return (
             self.project_dir,
@@ -125,3 +112,16 @@ class Hierarchy:
             cwd or Path.cwd(),
             home or Path.home(),
         )
+
+    @staticmethod
+    def _user_dir(name: str, xdg_config_home: Path | None, use_xdg: bool) -> Path:
+        """The user scope directory, honouring the XDG config home."""
+        if not use_xdg:
+            return Path(".config") / name
+        root = xdg_config_home
+        if root is None:
+            value = os.environ.get("XDG_CONFIG_HOME", "")
+            if value:
+                candidate = Path(value)
+                root = candidate if candidate.is_absolute() else None
+        return Path(".config") / name if root is None else root / name
