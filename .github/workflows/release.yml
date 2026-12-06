@@ -180,7 +180,7 @@ jobs:
         manylinux: ${{ matrix.manylinux }}
 
     - name: Upload wheel
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: dist-${{ matrix.artifact }}
         path: dist/*
@@ -259,7 +259,7 @@ jobs:
         args: --release --out dist -i ${{ steps.interpreter.outputs.path }}
 
     - name: Upload wheel
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: dist-${{ matrix.os }}-freethreaded-${{ matrix.python }}
         path: dist/*
@@ -311,7 +311,7 @@ jobs:
         args: --out dist
 
     - name: Upload source distribution
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: dist-sdist
         path: dist/*
@@ -331,7 +331,7 @@ jobs:
 
     steps:
     - name: Download distributions
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
       with:
         pattern: dist-*
         path: dist
