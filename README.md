@@ -117,6 +117,8 @@ for setting in overlay.settings:
   local variants, sibling `*.toml`, then `conf.d/*.toml`).
 - `Hierarchy.writable_location(scope)` names the file a write belongs in, so the
   write target and the read precedence cannot drift apart.
+- `env_layer()` and `cli_layer()` build a layer that does not come from a file,
+  with the reserved origin path `<env:PREFIX>` or `<cli:NAME>`.
 - `load(paths)` reads the files in the given order; the first file has the highest
   precedence, so a key that several files set keeps the value of the first one and
   every later definition is reported as overridden. Only TOML is supported: a file

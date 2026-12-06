@@ -5,6 +5,7 @@ from __future__ import annotations
 from .__about__ import __version__
 from .discovery import Hierarchy, Location
 from .errors import HierarchyError
+from .layers import cli_layer, cli_origin, env_layer, env_origin
 from .loading import ConfigFile, Duplicate, MergedConfig, Overlay, Overridden, ResolvedPath, Setting, SingleEntry, TableEntry, load
 
 __all__ = [
@@ -21,5 +22,9 @@ __all__ = [
     "SingleEntry",
     "TableEntry",
     "__version__",
+    "cli_layer",
+    "cli_origin",
+    "env_layer",
+    "env_origin",
     "load",
 ]

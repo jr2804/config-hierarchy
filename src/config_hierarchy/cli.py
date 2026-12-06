@@ -13,7 +13,8 @@ from cyclopts import App, Parameter
 from . import __version__
 from .discovery import Hierarchy, Location
 from .errors import HierarchyError
-from .loading import MergedConfig, Setting, load
+from .layers import dotted_keys, env_layer
+from .loading import ConfigFile, MergedConfig, Setting, load
 
 app = App(
     name="config-hierarchy",
@@ -39,6 +40,7 @@ def doctor(
     entry: str = "config.toml",
     dropins: str = "conf.d",
     parents: Annotated[bool, Parameter(negative="--no-parents")] = True,
+    env_prefix: Annotated[str | None, Parameter(name="--env-prefix")] = None,
     json_output: Annotated[bool, Parameter(name="--json")] = False,
 ) -> int:
     """List the config files an application finds and the values they set."""
@@ -59,7 +61,8 @@ def doctor(
     cwd_path = cwd or Path.cwd()
     home_path = home or Path.home()
     locations = hierarchy.locations(cwd=cwd_path, home=home_path)
-    files = []
+    layers = env_layer(env_prefix) if env_prefix else ()
+    files: list[ConfigFile] = []
     problems: list[dict[str, str]] = []
     for location in locations:
         if not location.path.is_file():
@@ -68,6 +71,7 @@ def doctor(
             files.extend(load([location.path]).files)
         except HierarchyError as exc:
             problems.append({"path": str(location.path), "error": str(exc)})
+    files = [*layers, *files]
     overlay = MergedConfig(files=tuple(files)).overlay()
     report = {
         "name": name,
@@ -77,6 +81,7 @@ def doctor(
         "system_dir": str(hierarchy.system_dir) if hierarchy.system_dir is not None else None,
         "search_parents": hierarchy.search_parents,
         "files": [location_report(location) for location in locations],
+        "layers": [layer_report(layer) for layer in layers],
         "settings": [setting_report(setting) for setting in overlay.settings],
         "writable": writable_report(hierarchy, cwd_path, home_path),
         "problems": problems,
@@ -109,6 +114,11 @@ def setting_report(setting: Setting) -> dict[str, Any]:
     }
 
 
+def layer_report(layer: ConfigFile) -> dict[str, Any]:
+    """One layer and the keys it contributes, as a JSON-friendly mapping."""
+    return {"origin": str(layer.path), "keys": sorted(dotted_keys(layer.data))}
+
+
 def writable_report(hierarchy: Hierarchy, cwd: Path, home: Path) -> dict[str, str | None]:
     """The file a write belongs in, per scope."""
     report: dict[str, str | None] = {}
@@ -138,6 +148,11 @@ def print_text(report: dict[str, Any]) -> None:
         print("  (none found)")
     for index, entry in enumerate(found, start=1):
         print(f"  {index}. {describe(entry)}")
+    if report["layers"]:
+        print()
+        print("layers:")
+        for layer in report["layers"]:
+            print(f"  {layer['origin']}: {', '.join(layer['keys'])}")
     if missing:
         print(f"searched but not found: {len(missing)} candidate location(s) (use --json for paths)")
     print()

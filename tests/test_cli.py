@@ -95,6 +95,22 @@ def test_doctor_project_file_adds_to_the_default_project_files(tmp_path: Path, c
     assert [setting["key"] for setting in report["settings"]] == ["tools.python", "tools.node"]
 
 
+def test_doctor_reports_the_environment_layer(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    write(tmp_path / "project" / "demo.toml", "[tools]\nnode = '25'\n")
+    monkeypatch.setenv("DEMO_ROUTING__PREFERENCE", "quality")
+
+    assert main(arguments(tmp_path, "doctor", "--env-prefix", "DEMO_", "--json")) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["layers"] == [{"origin": "<env:DEMO_>", "keys": ["routing.preference"]}]
+    assert report["settings"][0]["key"] == "routing.preference"
+    assert report["settings"][0]["path"] == "<env:DEMO_>"
+
+    assert main(arguments(tmp_path, "doctor", "--env-prefix", "DEMO_")) == 0
+    out = capsys.readouterr().out
+    assert "layers:" in out
+    assert "<env:DEMO_>: routing.preference" in out
+
+
 def test_doctor_without_any_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(arguments(tmp_path)) == 0
     out = capsys.readouterr().out

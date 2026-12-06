@@ -14,7 +14,11 @@ from .errors import HierarchyError
 
 @dataclass(frozen=True)
 class ConfigFile:
-    """One parsed configuration file."""
+    """One parsed configuration file.
+
+    A layer that does not come from a file carries the reserved origin path
+    `<env:PREFIX>` or `<cli:NAME>`.
+    """
 
     path: Path
     data: Mapping[str, Any]

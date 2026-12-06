@@ -158,6 +158,28 @@ unset and has no default is an error that names the variable and the file;
 `strict=False` leaves the placeholder in place. Without `interpolate=True` the
 values are returned verbatim.
 
+### Layers that are not files
+
+The environment and the command line are configuration sources too. A layer that
+does not come from a file is built with `env_layer()` or `cli_layer()` and merged
+like any other layer:
+
+```python
+from config_hierarchy import MergedConfig, env_layer
+
+layer = env_layer("APP_", delimiter="__")
+merged = MergedConfig(files=(*layer, *merged.files))
+```
+
+`APP_ROUTING__PREFERENCE=quality` becomes `{"routing": {"preference": "quality"}}`:
+the prefix is stripped, the delimiter splits the nesting and every segment is
+lower-cased. `aliases` moves a leaf to another dotted path.
+
+The layer carries the reserved origin path `<env:APP_>`, and a command-line
+layer carries `<cli:NAME>`, so the provenance report says where the values came
+from instead of every consumer inventing a sentinel. The doctor command takes
+`--env-prefix` and lists the layer it found.
+
 ### Writing
 
 The library is read-only, but it names the file a write belongs in, so a consumer
