@@ -1,15 +1,10 @@
-# AGENTS.md — POLICIES
+# State file — POLICIES
 
 Always applicable. Boundaries, priorities, verification, checklist.
 
 ## Priorities
 
-1. Correctness
-2. Evidence
-3. Safety
-4. Minimal changes
-5. Consistency
-6. Performance
+Correctness → evidence → safety → minimal changes → consistency → performance.
 
 ## Boundaries
 
@@ -35,9 +30,8 @@ Universal defaults. Project-specific standards live in child AGENTS.md.
 - **SRP** — one reason to change per module/function.
 - **DRY** — check before adding. Extract on third occurrence (Rule of Three).
 - **Redundant code** — remove dead branches, unreachable conditions, unused
-  params/imports before finishing.
-- **Duplication vs. abstraction** — prefer duplication over wrong premature
-  abstraction.
+  params/imports.
+- **Duplication vs. abstraction** — prefer duplication over wrong premature abstraction.
 - No new code-quality tooling by default — opt in per project.
 
 ## Completion checklist
@@ -48,8 +42,7 @@ Universal defaults. Project-specific standards live in child AGENTS.md.
 
 ## DOX authoring (keep AGENTS.md lean)
 
-AGENTS.md and `.agents/` files share limited context. Bloat and duplication
-are the failure mode.
+AGENTS.md and `.agents/` files share limited context; bloat and duplication are the failure mode.
 
 ### Where a rule lives
 
@@ -83,16 +76,15 @@ in a skill or `docs/`, linked once.
 
 - Plans, refactoring plans, and design docs go in `.agents/plans/<feature>/`
   — NOT under version control (gitignored).
-- Name descriptively with phase-number prefixes so file order matches
-  implementation order, e.g. `01-sub-feature.md`, `02-next-sub-feature.md`.
-- NEVER commit plans to git. They are mutable working artifacts.
-- Shipped docs (user-facing guides, API references) go in `docs/` and
-  ARE committed.
+- Name with phase-number prefixes so file order matches implementation order,
+  e.g. `01-sub-feature.md`, `02-next-sub-feature.md`.
+- NEVER commit plans. Shipped docs (user guides, API references) go in `docs/`
+  and ARE committed.
 
 ## Documentation
 
 - When `.agents/HISTORY.md` grows too large, archive older entries to
-  `.agents/history/`. Reference them from `.agents/HISTORY.md`.
+  `.agents/history/` and reference them from `HISTORY.md`.
 - Completed plans (`.agents/plans/<feature>/`) may be archived to
   `.agents/history/<feature>/` for long-term reference.
 - `.agents/history/` IS version-controlled (durable decision records).
@@ -102,17 +94,19 @@ in a skill or `docs/`, linked once.
 - `.agents/` files: ≤ **120 lines** (always-injected context).
 - Subtree `AGENTS.md`: ≤ **250 lines** (loaded cumulatively with parents).
 
-Exceeding the budget signals restating instead of pointing, or hoarding
-rationale. Cut first; split the subtree only as a last resort.
+Exceeding the budget signals restating or hoarding rationale. Cut first; split only as a last resort.
 
 ## Verification
 
 ```bash
-mise all        # test + lint + format (composite task)
-mise test       # pytest with coverage gate (100%)
-mise lint       # ruff + ty + codespell
-mise format     # ruff format + isort + pyreorder
-mise format-md  # rumdl over docs/, .agents/, ./ (Markdown only)
+mise all            # test + lint + spell + format + format-md + docs
+mise test           # pytest + cargo test (100% Python coverage)
+mise test-rust-cov  # Rust core line coverage (100%)
+mise lint           # ruff + clippy
+mise typecheck      # ty
+mise spell          # codespell
+mise format         # pyreorder + ruff + isort + cargo fmt
+mise format-md      # rumdl over docs/, .agents/, ./ (Markdown only)
 ```
 
 Pre-commit hooks (`.pre-commit-config.yaml`) run a subset of the above on every
@@ -120,8 +114,7 @@ commit. Run `pre-commit run --all-files` to check the whole tree.
 
 ## Response format
 
-Concise and specific. No filler, intros, or restated requirements.
-Answer direct questions directly.
+Concise and specific. No filler, intros, or restated requirements. Answer direct
+questions directly.
 
-For review/debugging/analysis: findings with references, conclusion,
-approach. Mention caveats.
+For review/debugging/analysis: findings with references, conclusion, approach, caveats.

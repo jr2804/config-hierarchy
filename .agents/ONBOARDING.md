@@ -1,4 +1,4 @@
-# AGENTS.md — ONBOARDING
+# State file — ONBOARDING
 
 Read this when starting a new session. After first read, only revisit when
 project structure or tooling changes significantly.
@@ -10,11 +10,13 @@ Discover, merge and overlay a layered TOML configuration hierarchy. Full docs at
 ## Quick start
 
 ```bash
-mise dev        # install dependencies (uv sync --dev)
-mise test       # run pytest with coverage
-mise lint       # ruff + ty + codespell
-mise format     # ruff format + isort + pyreorder
-mise all        # test + lint + format in one pass
+mise dev        # install dependencies and build the native extension
+mise test       # pytest + cargo test with coverage
+mise lint       # ruff + clippy
+mise typecheck  # ty
+mise spell      # codespell
+mise format     # pyreorder + ruff format + isort + cargo fmt
+mise all        # test + lint + spell + format + format-md + docs
 ```
 
 ## Entry points (read these first)
@@ -24,12 +26,16 @@ mise all        # test + lint + format in one pass
 | `AGENTS.md` | Root rail — rules + `.agents/` index |
 | `.agents/POLICIES.md` | Boundaries, priorities, verification |
 | `.agents/FILES.md` | Source-of-truth locations for this package |
-| `pyproject.toml` | Dependencies, pytest config, build backend |
+| `.agents/TOOLS.md` | Tool and task inventory |
+| `pyproject.toml` | Python metadata, maturin config, pytest config |
+| `Cargo.toml` | Rust workspace, shared version and Rust settings |
 | `.copier-answers.yml` | Template answers (regenerated on `copier update`) |
 
 ## Layout
 
-- **`src/config_hierarchy/`** — primary package source (src layout)
+- **`src/config_hierarchy/`** — thin Python wrapper over the native module
+- **`crates/config-hierarchy-rs/`** — Rust core (discovery, loading, errors)
+- **`crates/config-hierarchy-py/`** — PyO3 binding (`_native`)
 - **`tests/`** — pytest suite (100% coverage gate)
 - **`docs/`** — Zensical / MkDocs Material documentation
 - **`.config/mise/`** — task runner config (`config.toml` + `conf.d/` fragments)

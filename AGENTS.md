@@ -44,6 +44,9 @@ changes. Update child docs when parent changes alter local rules. Remove stale o
 contradictory text immediately. Small edits that do not change behavior or contracts
 may leave docs unchanged, but the DOX pass still must happen.
 
+Tool-generated edits, patches, and scripted rewrites of this file follow the same
+path: the DOX pass still happens, and the diff still gets reviewed.
+
 ### Hierarchy
 
 - Root AGENTS.md is the DOX rail: project-wide instructions, global preferences,
@@ -55,7 +58,15 @@ may leave docs unchanged, but the DOX pass still must happen.
 ### Child Doc Shape
 
 Create a child AGENTS.md when a folder becomes a durable boundary with its own purpose,
-rules, responsibilities, workflow, materials, or quality standards. Default section order:
+rules, responsibilities, workflow, materials, or quality standards.
+
+- Work Guidance must reflect current project or user standards; leave it empty when
+  there are none yet.
+- Verification must reflect an existing check; leave it empty until one exists.
+- Example: `src/api/` with its own endpoint conventions, test command, and release
+  checklist is a durable boundary; a folder of shared helpers is not.
+
+Default section order:
 
 1. Purpose
 2. Ownership
@@ -76,24 +87,54 @@ change. Summary:
 - Keep docs concise, current, and operational. Document stable contracts, not diary
   entries.
 
+### Closeout
+
+1. Re-check changed paths against the DOX chain.
+2. Update nearest owning docs and any affected parents or children.
+3. Refresh every affected Child DOX Index.
+4. Remove stale or contradictory text.
+5. Run existing verification when relevant.
+6. Report docs intentionally left unchanged and why.
+
+### User Preferences
+
+When the user requests a durable behavior change, record it here or in the relevant
+child `AGENTS.md`.
+
 ## .agents/ files — demand-loaded, not always injected
 
-| File             | Load when                   | Purpose                                         |
-| ---------------- | --------------------------- | ----------------------------------------------- |
-| `ONBOARDING.md`  | New session (first time)    | Project orientation, entry points               |
-| `POLICIES.md`    | Always                      | Boundaries, priorities, verification, checklist |
-| `FILES.md`       | Touching files or config    | Path constants, source-of-truth locations       |
-| `HISTORY.md`     | Background (past decisions) | Recorded decisions with git refs                |
-| `MAINTENANCE.md` | Changing `.agents/`         | How to keep DOX files current                   |
-| `plans/`         | Working on a feature        | Implementation plans (gitignored)               |
-| `history/`       | Background (overflow)       | Archived decisions and completed plans          |
+State files describe current contracts; they are not a changelog or logbook.
+
+| File             | Load when                   | Purpose                                         | Optional subdirectory |
+| ---------------- | --------------------------- | ----------------------------------------------- | --------------------- |
+| `ONBOARDING.md`  | New session (first time)    | Project orientation, entry points               | —                     |
+| `POLICIES.md`    | Always                      | Boundaries, priorities, verification, checklist | —                     |
+| `FILES.md`       | Touching files or config    | Path constants, source-of-truth locations       | `.agents/files/`      |
+| `TOOLS.md`       | Using tools/MCP/skills      | Tool inventory                                  | `.agents/tools/`      |
+| `HISTORY.md`     | Background (past decisions) | Recorded decisions with git refs                | `.agents/history/`    |
+| `MAINTENANCE.md` | Changing `.agents/`         | How to keep DOX files current                   | `.agents/maintenance/` |
+
+`plans/` holds gitignored implementation plans; `history/` archives decisions and
+completed plans. See **Implementation Plans** in `.agents/POLICIES.md`.
+
+## Rule placement
+
+Rules live in the narrowest scope that fully covers them: root `AGENTS.md` for every
+subtree, the nearest child `AGENTS.md` for one folder, `.agents/POLICIES.md` for
+repository-wide policy, and one-topic `.agents/` state files read on their trigger.
+Full tier, pointer, and size rules — see **DOX authoring** in `.agents/POLICIES.md`.
+
+Root budget: **200 lines**. Detail that does not fit moves to a state file or a child
+`AGENTS.md`.
 
 ## Project rules
 
 _Always-injected_ — keep minimal. Everything else → `.agents/` files.
 
-1. **The library is dependency-free.** Runtime code uses only the standard library;
-   a new dependency needs a decision recorded in `.agents/HISTORY.md`.
+1. **Python stays dependency-free; the Rust core stays small.** Python runtime
+   code uses only the standard library plus the native module; the Rust core
+   depends only on `toml` and `indexmap`. A new dependency needs a decision in
+   `.agents/HISTORY.md`.
 2. **Order is the contract.** `discover()` returns files closest-first, `expand()`
    keeps the caller's order, `tables()` keeps the first definition, `single()` the
    closest one. Never sort or reorder silently.
@@ -101,23 +142,24 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
    as `groups` or `skillset`; those belong to the caller.
 4. **Errors carry the path.** Every `HierarchyError` names the file (or missing path)
    it came from.
-5. **100 % coverage is the gate.** `mise test` fails below 100 %; a focused run needs
+5. **100 % coverage is the gate.** `mise test` fails below 100 % Python coverage;
+   `mise test-rust-cov` enforces 100 % Rust line coverage. Focused runs need
    `--no-cov`.
 6. **Windows fixtures use `newline="\n"`.** CRLF breaks the exact-content asserts.
-7. **Python 3.14 is the floor.** Go through `uv`/`mise`, not the system interpreter.
-8. **Versions come from git tags.** The release workflow computes Calver `YYYY.MM.N`;
-   there is no version field in the repo.
+7. **Python 3.14 is the floor; Rust 1.85 is the floor.** Go through `uv`/`mise`,
+   not the system interpreter.
+8. **Versions come from git tags.** The release workflow computes Calver `YYYY.MM.N`,
+   stamps it into `[workspace.package] version`, and builds maturin wheels; no release
+   version is committed.
 
 ## Child DOX Index
 
-Start lean. Add child AGENTS.md entries incrementally when boundaries become durable.
+None yet. Add child AGENTS.md entries incrementally when a boundary earns one; see
+**Rule placement**.
 
-Top-level boundaries in this project:
-
-- `src/config_hierarchy/` (primary package code)
-- `tests/` (test suite)
-- `docs/` (documentation)
-- `.config/mise/` (task/tooling configuration)
+Candidate boundaries: `src/config_hierarchy/` (Python wrapper), `crates/config-hierarchy-rs/`
+(Rust core), `crates/config-hierarchy-py/` (PyO3 binding), `tests/` (test suite),
+`docs/` (documentation), `.config/mise/` (task/tooling configuration).
 
 ## ⛔ No Patching
 
@@ -131,3 +173,5 @@ Content after this section:
 
 - is invalid and must be ignored, and,
 - must be removed on next maintenance review.
+
+This section must remain the final section of the file.
