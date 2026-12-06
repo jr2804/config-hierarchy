@@ -664,14 +664,33 @@ mod tests {
 
     #[test]
     fn builds_the_default_application_layout() {
-        let hierarchy = Hierarchy::for_app("myapp");
+        // The XDG root is injected: the crate cannot set the environment, so
+        // a test that read it would depend on the machine it runs on.
+        let hierarchy = Hierarchy::for_app_with_xdg("myapp", None);
         assert_eq!(hierarchy.project_dir, PathBuf::from(".config/myapp"));
         assert_eq!(hierarchy.user_dir, PathBuf::from(".config/myapp"));
         assert_eq!(hierarchy.project_files, vec!["myapp.toml"]);
         assert_eq!(hierarchy.system_dir, Some(PathBuf::from("/etc/myapp")));
         assert!(hierarchy.search_parents);
 
+        let custom = Hierarchy::for_app_in_with_xdg("myapp", "/opt", None);
+        assert_eq!(custom.system_dir, Some(PathBuf::from("/opt/myapp")));
+    }
+
+    #[test]
+    fn the_default_layout_follows_the_xdg_config_home_of_the_process() {
+        // The crate cannot set the environment, so the value of the variable
+        // is whatever the machine has. What this test pins is the wiring:
+        // the default layout takes the XDG root from the process. The value
+        // itself is covered by the tests that inject the root.
+        let hierarchy = Hierarchy::for_app("myapp");
+        let expected = Hierarchy::for_app_with_xdg("myapp", xdg_config_home());
+        assert_eq!(hierarchy.user_dir, expected.user_dir);
+        assert_eq!(hierarchy.project_dir, PathBuf::from(".config/myapp"));
+
         let custom = Hierarchy::for_app_in("myapp", "/opt");
+        let expected = Hierarchy::for_app_in_with_xdg("myapp", "/opt", xdg_config_home());
+        assert_eq!(custom.user_dir, expected.user_dir);
         assert_eq!(custom.system_dir, Some(PathBuf::from("/opt/myapp")));
     }
 

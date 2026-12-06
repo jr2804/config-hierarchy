@@ -151,7 +151,9 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
    `mise test-rust-cov` enforces 100 % Rust line coverage. Focused runs need
    `--no-cov`. A generic Rust closure is compiled once per closure type and
    llvm-cov counts every instantiation on its own, so a resolver the gate must
-   see is taken as `&dyn Fn`.
+   see is taken as `&dyn Fn`. A test injects the environment it depends on: the
+   crate cannot set variables, and a machine that sets `XDG_CONFIG_HOME` would
+   otherwise decide what the tests see.
 6. **Windows fixtures use `newline="\n"`.** CRLF breaks the exact-content asserts.
 7. **Python 3.13 is the floor; Rust 1.85 is the floor.** Go through `uv`/`mise`,
    not the system interpreter.

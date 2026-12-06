@@ -22,3 +22,14 @@ def cache_subdir(request: pytest.FixtureRequest, subdir: str) -> Path:
     Can be used by other fixtures to easily get a cache directory.
     """
     return Path(request.config.cache.mkdir(subdir))
+
+
+@pytest.fixture(autouse=True)
+def without_an_ambient_xdg_config_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the ambient `XDG_CONFIG_HOME` out of the tests.
+
+    The user scope follows the variable when it names an absolute path, so a
+    machine that sets it — a CI runner does — would otherwise decide what the
+    tests see. A test that wants the XDG behaviour sets the variable itself.
+    """
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
