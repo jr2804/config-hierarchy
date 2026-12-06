@@ -22,8 +22,9 @@ let overlay = merged.overlay();
 ```
 
 `Hierarchy::for_app_in("myapp", "/opt")` changes the machine-wide root.
-`Hierarchy::new(project_dir, user_dir)` builds a custom layout; add
-`.with_parent_search(true)` to walk up to the filesystem root.
+`Hierarchy::new([".config/myapp", ".myapp"], [".config/myapp"])` builds a custom
+layout with several project directories; the first directory of a scope is the write
+target. Add `.with_parent_search(true)` to walk up to the filesystem root.
 
 The core only knows files and tables. Section names such as `groups` or `skillset`
 and the policy for duplicates stay in the caller.

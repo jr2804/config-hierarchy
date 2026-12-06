@@ -46,9 +46,15 @@ cargo add config-hierarchy-rs
 | System  | `/etc/myapp/config.toml`                                                  |
 
 Each config directory also reads `conf.d/*.toml`. Starting in the working directory,
-the project files are checked, then the project directory; the same pair is checked
-in each parent up to the filesystem root. The user directory follows, then the system
-directory. A closer project directory wins over a farther one.
+the named project files are checked, then the configured project directories in the
+order given; the same group is checked in each parent up to the filesystem root. The
+user directories follow, then the system directories. A closer project ancestor wins
+over a farther one; within one ancestor, the named project files win over every
+project directory.
+
+`for_app()` configures one directory per scope. Construct `Hierarchy` with
+`project_dirs=(...), user_dirs=(...), system_dirs=(...)` to search several
+directories per scope; named project files still rank above all of them.
 
 The user scope follows `XDG_CONFIG_HOME` when the variable names an absolute path:
 the user config is read from `<XDG_CONFIG_HOME>/<name>/` instead of
@@ -111,6 +117,10 @@ for setting in overlay.settings:
 - `Hierarchy.discover()` returns the files that exist, in precedence order.
 - `Hierarchy.for_app()` takes `search_parents=False` and `system_root=None` for a
   project-and-user-only layout.
+- A custom `Hierarchy` accepts several directories per scope
+  (`project_dirs`, `user_dirs`, `system_dirs`); they are searched in order, after
+  the named project files. The first directory is the write target. Earlier
+  releases used singular `project_dir`/`user_dir`/`system_dir` fields.
 - `Hierarchy.locations()` returns every candidate, including missing files and its
   `scope`/`local`/`dropin` flags; the doctor CLI uses it.
 - `Hierarchy.expand()` expands explicit files or directories (`config.toml`, its
@@ -179,9 +189,11 @@ let overlay = merged.overlay();             // overlay.table, overlay.settings
 ```
 
 `Hierarchy::for_app_in("myapp", "/opt")` changes the machine-wide root.
-`Hierarchy::new(project_dir, user_dir)` builds a custom layout and defaults to
-current-directory-only discovery; add `.with_parent_search(true)` for the mise
-behavior, and `.without_system_dir()` to drop the machine-wide scope.
+`Hierarchy::new([".config/myapp", ".myapp"], [".config/myapp"])` builds a custom
+layout with several project directories; the first directory of a scope is the write
+target. It defaults to current-directory-only discovery; add
+`.with_parent_search(true)` for the mise behavior, and `.without_system_dir()` to
+drop the machine-wide scope.
 
 The Rust crate is [`config-hierarchy-rs`](https://crates.io/crates/config-hierarchy-rs).
 It exposes the same discovery, expansion and merge model with `PathBuf` paths and

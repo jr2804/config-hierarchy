@@ -50,8 +50,27 @@ hierarchy = Hierarchy.for_app(
 )
 ```
 
-The Rust core spells the same layout with the builder methods
+The Rust core spells that project-and-user-only layout with
 `.with_parent_search(false)` and `.without_system_dir()`.
+
+`for_app()` configures one directory per scope. A custom `Hierarchy` accepts several
+directories per scope; they are searched in the order given, after the named project
+files for each ancestor:
+
+```python
+hierarchy = Hierarchy(
+    project_dirs=(Path(".config/myapp"), Path(".myapp")),
+    user_dirs=(Path(".config/myapp"),),
+    system_dirs=(Path("/etc/myapp"),),
+    project_files=("myapp.toml",),
+    search_parents=True,
+)
+```
+
+`writable_location()` targets the first directory of the scope. The breaking
+migration from earlier releases is mechanical: `project_dir=x` becomes
+`project_dirs=(x,)`, and the same for `user_dir` and `system_dir` (`None` becomes
+`()`).
 
 ### Precedence
 
@@ -273,7 +292,14 @@ for setting in &overlay.settings {
 }
 ```
 
-`Hierarchy::new(project_dir, user_dir)` builds a custom layout without parent
-search; add `.with_parent_search(true)` to walk up to the filesystem root.
+`Hierarchy::new([".config/myapp", ".myapp"], [".config/myapp"])` builds a custom
+layout with several project directories; the first directory of a scope is the write
+target. It defaults to current-directory-only discovery; add
+`.with_parent_search(true)` to walk up to the filesystem root.
 `Hierarchy::for_app_in("myapp", "/opt")` changes the machine-wide root, and
 `.without_system_dir()` drops that scope.
+
+A scope may hold several directories. Discovery checks the named project files
+first, then every project directory in the order given, for each ancestor; user and
+system directories follow their own order. `writable_location` writes to the first
+directory of the scope.
