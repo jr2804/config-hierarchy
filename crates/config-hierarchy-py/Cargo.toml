@@ -15,7 +15,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 config-hierarchy-rs = { path = "../config-hierarchy-rs" }
-pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py314"] }
+pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py313"] }
 toml = { version = "1.2", features = ["preserve_order"] }
 
 [lints.rust]

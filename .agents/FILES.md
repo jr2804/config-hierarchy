@@ -13,7 +13,7 @@ Kept compact — agents hallucinate less when they know where definitions live.
 
 | What                   | Where                                                           | Key names                                       |
 | ---------------------- | --------------------------------------------------------------- | ----------------------------------------------- |
-| Python wrapper         | `src/config_hierarchy/`                                         | `__init__.py` (public API), `__about__.py` (version), `discovery.py`, `loading.py`, `errors.py`, `_native.pyi` (stub) |
+| Python wrapper         | `src/config_hierarchy/`                                         | `__init__.py` (public API), `__about__.py` (version), `discovery.py`, `loading.py`, `errors.py`, `cli.py` (doctor), `_native.pyi` (stub) |
 | Rust core              | `crates/config-hierarchy-rs/`                                   | `src/discovery.rs`, `src/loading.rs`, `src/error.rs`, `Cargo.toml` |
 | PyO3 binding           | `crates/config-hierarchy-py/`                                   | `src/lib.rs`, `Cargo.toml` (cdylib `_native`)   |
 | Workspace metadata     | `Cargo.toml`, `Cargo.lock`                                      | `[workspace.package]` version (stamped at release) |
@@ -27,6 +27,7 @@ Kept compact — agents hallucinate less when they know where definitions live.
 | mise tasks             | `.config/mise/config.toml` + `.config/mise/conf.d/*.toml`       | `[tasks.dev]`, `[tasks.test]`, ...              |
 | Copier answers         | `.copier-answers.yml`                                           | Template version + answers (regenerated)        |
 | Pre-commit config      | `.pre-commit-config.yaml`                                       | Hook list                                       |
+| Release pipeline       | `.github/workflows/release.yml`                                | `[skip release]` gate, wheel matrix, PyPI trusted publishing |
 
 ## Naming conventions
 

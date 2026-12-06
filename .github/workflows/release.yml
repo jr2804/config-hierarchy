@@ -18,13 +18,47 @@ defaults:
 
 jobs:
 
-  release:
+  gate:
 
-    if: ${{ github.ref == 'refs/heads/main' }}
+    name: Check for the release marker
+
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+
+    steps:
+    - name: Decide whether this push releases
+      id: check
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+      run: |
+        set -euo pipefail
+
+        # A manual run always releases; only pushes honour the marker.
+        if [ "$EVENT_NAME" != "push" ]; then
+          echo "release=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        if printf '%s' "$HEAD_COMMIT_MESSAGE" | grep -qF '[skip release]'; then
+          echo "release=false" >> "$GITHUB_OUTPUT"
+          echo "HEAD commit carries [skip release]; no tag, no wheels, no publication." >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "release=true" >> "$GITHUB_OUTPUT"
+        fi
+
+
+  version:
+
+    needs: gate
+    if: ${{ needs.gate.outputs.release == 'true' && github.ref == 'refs/heads/main' }}
 
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
     - name: Checkout
@@ -32,18 +66,6 @@ jobs:
       with:
         fetch-depth: 0
         fetch-tags: true
-
-    - name: Setup Python
-      uses: actions/setup-python@v7
-      with:
-        python-version: "3.14"
-
-    - name: Setup uv
-      uses: astral-sh/setup-uv@v7
-      with:
-        enable-cache: true
-        cache-dependency-glob: pyproject.toml
-
 
     - name: Compute next calendar version
       id: version
@@ -87,15 +109,171 @@ jobs:
         git push origin "$version"
 
 
-    - name: Build package
-      run: uv build
+  wheels:
+
+    needs: [gate, version]
+    if: ${{ needs.gate.outputs.release == 'true' }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            artifact: linux-x86_64
+            args: --release --out dist -i python3.13
+            manylinux: 2_28
+          - os: ubuntu-24.04-arm
+            artifact: linux-aarch64
+            args: --release --out dist -i python3.13
+            manylinux: 2_28
+          - os: macos-15-intel
+            artifact: macos-x86_64
+            args: --release --out dist -i python
+            manylinux: auto
+          - os: macos-latest
+            artifact: macos-arm64
+            args: --release --out dist -i python
+            manylinux: auto
+          - os: windows-latest
+            artifact: windows-x86_64
+            args: --release --out dist -i python
+            manylinux: auto
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Setup Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.13"
+
+    - name: Stamp package version
+      env:
+        VERSION: ${{ needs.version.outputs.version }}
+      run: |
+        python - <<'PY'
+        import os
+        from pathlib import Path
+
+        path = Path("Cargo.toml")
+        text = path.read_text(encoding="utf-8")
+        marker = 'version = "0.0.0"'
+        if marker not in text:
+            raise SystemExit("workspace version marker not found")
+        path.write_text(
+            text.replace(marker, f'version = "{os.environ["VERSION"]}"', 1),
+            encoding="utf-8",
+        )
+        PY
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Build wheel
+      uses: PyO3/maturin-action@v1
+      with:
+        command: build
+        args: ${{ matrix.args }}
+        manylinux: ${{ matrix.manylinux }}
+
+    - name: Upload wheel
+      uses: actions/upload-artifact@v4
+      with:
+        name: dist-${{ matrix.artifact }}
+        path: dist/*
+        if-no-files-found: error
+
+
+  sdist:
+
+    needs: [gate, version]
+    if: ${{ needs.gate.outputs.release == 'true' }}
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Setup Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.13"
+
+    - name: Stamp package version
+      env:
+        VERSION: ${{ needs.version.outputs.version }}
+      run: |
+        python - <<'PY'
+        import os
+        from pathlib import Path
+
+        path = Path("Cargo.toml")
+        text = path.read_text(encoding="utf-8")
+        marker = 'version = "0.0.0"'
+        if marker not in text:
+            raise SystemExit("workspace version marker not found")
+        path.write_text(
+            text.replace(marker, f'version = "{os.environ["VERSION"]}"', 1),
+            encoding="utf-8",
+        )
+        PY
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    - name: Build source distribution
+      uses: PyO3/maturin-action@v1
+      with:
+        command: sdist
+        args: --out dist
+
+    - name: Upload source distribution
+      uses: actions/upload-artifact@v4
+      with:
+        name: dist-sdist
+        path: dist/*
+        if-no-files-found: error
+
+
+  publish:
+
+    needs: [gate, version, wheels, sdist]
+    if: ${{ needs.gate.outputs.release == 'true' }}
+
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # Trusted publishing: PyPI verifies this OIDC token, no API token is stored.
+      id-token: write
+
+    steps:
+    - name: Download distributions
+      uses: actions/download-artifact@v4
+      with:
+        pattern: dist-*
+        path: dist
+        merge-multiple: true
+
+    - name: Check distributions
+      run: |
+        set -euo pipefail
+        ls -l dist
+        test -n "$(find dist -maxdepth 1 -name '*.whl' -print -quit)"
+        test -n "$(find dist -maxdepth 1 -name '*.tar.gz' -print -quit)"
+
+    - name: Publish to PyPI
+      uses: pypa/gh-action-pypi-publish@release/v1
+      with:
+        packages-dir: dist/
 
     - name: Create release
       uses: softprops/action-gh-release@v3
       with:
-
-        tag_name: ${{ steps.version.outputs.version }}
-        name: ${{ steps.version.outputs.version }}
-
+        tag_name: ${{ needs.version.outputs.version }}
+        name: ${{ needs.version.outputs.version }}
         files: dist/*
         generate_release_notes: true

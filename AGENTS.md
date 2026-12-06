@@ -149,11 +149,15 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
    `mise test-rust-cov` enforces 100 % Rust line coverage. Focused runs need
    `--no-cov`.
 6. **Windows fixtures use `newline="\n"`.** CRLF breaks the exact-content asserts.
-7. **Python 3.14 is the floor; Rust 1.85 is the floor.** Go through `uv`/`mise`,
+7. **Python 3.13 is the floor; Rust 1.85 is the floor.** Go through `uv`/`mise`,
    not the system interpreter.
 8. **Versions come from git tags.** The release workflow computes Calver `YYYY.MM.N`,
-   stamps it into `[workspace.package] version`, and builds maturin wheels; no release
-   version is committed.
+   stamps it into `[workspace.package] version`, builds maturin wheels, and publishes
+   them to PyPI through trusted publishing; no release version is committed. A push
+   whose HEAD commit message contains `[skip release]` tags and publishes nothing.
+9. **Wheels: Python 3.13+, Windows x64, Linux x64 and arm64, macOS x64 and arm64.**
+   No other platform gets a wheel; change this rule and the release matrix together.
+10. **Docs install with `uv add`.** README and `docs/` never mention `pip`.
 
 ## Child DOX Index
 

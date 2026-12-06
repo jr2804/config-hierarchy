@@ -3,7 +3,7 @@
 > Discover, merge and overlay a layered TOML configuration hierarchy.
 
 <p align="center">
-  <a href="#"><img alt="Python 3.14+" src="https://img.shields.io/badge/python-3.14%2B-3776ab?logo=python"></a>
+  <a href="#"><img alt="Python 3.13+" src="https://img.shields.io/badge/python-3.13%2B-3776ab?logo=python"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
   <a href="https://github.com/jr2804/config-hierarchy/actions"><img alt="CI" src="https://github.com/jr2804/config-hierarchy/actions/workflows/ci.yml/badge.svg"></a>
 </p>
@@ -15,7 +15,8 @@ library finds the files, parses them, and merges their tables while keeping the
 origin of every definition.
 
 The core is written in Rust and exposed to Python through PyO3; the Python API below
-ships as prebuilt `abi3` wheels for Python 3.14+.
+ships as prebuilt `abi3` wheels for Python 3.13+ on Windows x64, Linux x64 and arm64,
+and macOS x64 and arm64.
 
 ## Install
 
@@ -23,8 +24,6 @@ Python:
 
 ```bash
 uv add config-hierarchy
-# or
-pip install config-hierarchy
 ```
 
 Rust:

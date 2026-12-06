@@ -60,6 +60,12 @@ jobs:
     - name: Check spelling
       run: mise spell
 
+    - name: Install Rust coverage tools
+      run: mise exec -- rustup component add llvm-tools-preview
+
+    - name: Run Rust coverage
+      run: mise test-rust-cov
+
   tests:
     needs:
     - quality
@@ -70,6 +76,7 @@ jobs:
         - macos-latest
         - windows-latest
         python-version:
+        - "3.13"
         - "3.14"
         - "3.15-dev"
 
