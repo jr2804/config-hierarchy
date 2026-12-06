@@ -16,7 +16,9 @@ origin of every definition.
 
 The core is written in Rust and exposed to Python through PyO3; the Python API below
 ships as prebuilt `abi3` wheels for Python 3.13+ on Windows x64, Linux x64 and arm64,
-and macOS x64 and arm64.
+and macOS x64 and arm64. A free-threaded CPython 3.14 needs its own wheel, because
+the limited API has no free-threaded variant yet, so `cp314-cp314t` wheels are
+published for the same platforms.
 
 ## Install
 

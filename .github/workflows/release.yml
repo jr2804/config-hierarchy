@@ -187,6 +187,86 @@ jobs:
         if-no-files-found: error
 
 
+  wheels-freethreaded:
+
+    needs: [gate, version]
+    if: ${{ needs.gate.outputs.release == 'true' }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            artifact: linux-x86_64-freethreaded
+          - os: ubuntu-24.04-arm
+            artifact: linux-aarch64-freethreaded
+          - os: macos-15-intel
+            artifact: macos-x86_64-freethreaded
+          - os: macos-latest
+            artifact: macos-arm64-freethreaded
+          - os: windows-latest
+            artifact: windows-x86_64-freethreaded
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Setup Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.13"
+
+    - name: Setup uv
+      uses: astral-sh/setup-uv@v7
+
+    - name: Install the free-threaded interpreter
+      id: interpreter
+      run: |
+        set -euo pipefail
+        uv python install 3.14t
+        echo "path=$(uv python find 3.14t)" >> "$GITHUB_OUTPUT"
+
+    - name: Stamp package version
+      env:
+        VERSION: ${{ needs.version.outputs.version }}
+      run: |
+        python - <<'PY'
+        import os
+        from pathlib import Path
+
+        path = Path("Cargo.toml")
+        text = path.read_text(encoding="utf-8")
+        marker = 'version = "0.0.0"'
+        if marker not in text:
+            raise SystemExit("workspace version marker not found")
+        path.write_text(
+            text.replace(marker, f'version = "{os.environ["VERSION"]}"', 1),
+            encoding="utf-8",
+        )
+        PY
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+
+    # The free-threaded build cannot use the limited API, so the wheel is
+    # version-specific (cp314-cp314t) and is built outside the manylinux
+    # container, which has no free-threaded interpreter.
+    - name: Build the free-threaded wheel
+      uses: PyO3/maturin-action@v1
+      with:
+        command: build
+        args: --release --out dist -i ${{ steps.interpreter.outputs.path }}
+
+    - name: Upload wheel
+      uses: actions/upload-artifact@v4
+      with:
+        name: dist-${{ matrix.artifact }}
+        path: dist/*
+        if-no-files-found: error
+
+
   sdist:
 
     needs: [gate, version]
@@ -241,7 +321,7 @@ jobs:
 
   publish:
 
-    needs: [gate, version, wheels, sdist]
+    needs: [gate, version, wheels, wheels-freethreaded, sdist]
     if: ${{ needs.gate.outputs.release == 'true' }}
 
     runs-on: ubuntu-latest
@@ -265,6 +345,7 @@ jobs:
         test -n "$(find dist -maxdepth 1 -name '*.whl' -print -quit)"
         test -n "$(find dist -maxdepth 1 -name '*.tar.gz' -print -quit)"
         python - <<'PY'
+        import re
         import zipfile
         from pathlib import Path
 
@@ -274,6 +355,8 @@ jobs:
                 names = archive.namelist()
             if not any(name.endswith("config_hierarchy/py.typed") for name in names):
                 raise SystemExit(f"{wheel.name} does not ship py.typed")
+        if not any(re.search(r"-cp3\d+t-", wheel.name) for wheel in wheels):
+            raise SystemExit("no free-threaded wheel was built")
         print(f"py.typed present in {len(wheels)} wheel(s)")
         PY
 

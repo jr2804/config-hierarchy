@@ -155,8 +155,10 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
    stamps it into `[workspace.package] version`, builds maturin wheels, and publishes
    them to PyPI through trusted publishing; no release version is committed. A push
    whose HEAD commit message contains `[skip release]` tags and publishes nothing.
-9. **Wheels: Python 3.13+, Windows x64, Linux x64 and arm64, macOS x64 and arm64.**
-   No other platform gets a wheel; change this rule and the release matrix together.
+9. **Wheels: Python 3.13+ with the GIL and Python 3.14t free-threaded, Windows x64,
+   Linux x64 and arm64, macOS x64 and arm64.** The free-threaded wheel is
+   version-specific, because the limited API has no free-threaded variant yet. No
+   other platform gets a wheel; change this rule and the release matrix together.
 10. **Docs install with `uv add`.** README and `docs/` never mention `pip`.
 
 ## Child DOX Index
