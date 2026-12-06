@@ -53,21 +53,24 @@ pub struct Location {
 
 /// A mise-style layout: project files, project config, user config, system config.
 ///
-/// `project_dir` and `user_dir` are relative to the working directory and the
-/// home directory respectively; `system_dir` is absolute. `project_files` are
+/// `project_dirs` and `user_dirs` are relative to the working directory and the
+/// home directory respectively; `system_dirs` are absolute. `project_files` are
 /// relative to the working directory and take precedence over everything else.
+///
+/// A scope may have several directories. They are searched in the order given,
+/// and the first one is the target of [`Self::writable_location`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hierarchy {
-    /// Directory under the working directory that holds `entry` and `dropins`.
-    pub project_dir: PathBuf,
-    /// Directory under the home directory that holds `entry` and `dropins`.
+    /// Directories under the working directory that hold `entry` and `dropins`.
+    pub project_dirs: Vec<PathBuf>,
+    /// Directories under the home directory that hold `entry` and `dropins`.
     ///
     /// A relative directory is resolved against the home directory; an
     /// absolute one is used as it is, which is how the XDG config home
     /// reaches the user scope.
-    pub user_dir: PathBuf,
-    /// Machine-wide directory that holds `entry` and `dropins`.
-    pub system_dir: Option<PathBuf>,
+    pub user_dirs: Vec<PathBuf>,
+    /// Machine-wide directories that hold `entry` and `dropins`.
+    pub system_dirs: Vec<PathBuf>,
     /// Extra project files, relative to the working directory, closest first.
     pub project_files: Vec<String>,
     /// Main file name inside the project, user and system directories.
@@ -80,12 +83,21 @@ pub struct Hierarchy {
 
 impl Hierarchy {
     /// Create a hierarchy with `config.toml` and `conf.d` defaults.
+    ///
+    /// Each argument is a sequence of directories for its scope, searched in
+    /// the order given.
     #[must_use]
-    pub fn new(project_dir: impl Into<PathBuf>, user_dir: impl Into<PathBuf>) -> Self {
+    pub fn new<I, J, P, Q>(project_dirs: I, user_dirs: J) -> Self
+    where
+        I: IntoIterator<Item = P>,
+        J: IntoIterator<Item = Q>,
+        P: Into<PathBuf>,
+        Q: Into<PathBuf>,
+    {
         Self {
-            project_dir: project_dir.into(),
-            user_dir: user_dir.into(),
-            system_dir: None,
+            project_dirs: project_dirs.into_iter().map(Into::into).collect(),
+            user_dirs: user_dirs.into_iter().map(Into::into).collect(),
+            system_dirs: Vec::new(),
             project_files: Vec::new(),
             entry: "config.toml".to_owned(),
             dropins: "conf.d".to_owned(),
@@ -141,9 +153,9 @@ impl Hierarchy {
             Some(root) => root.join(name),
             None => PathBuf::from(".config").join(name),
         };
-        Self::new(PathBuf::from(".config").join(name), user_dir)
+        Self::new([PathBuf::from(".config").join(name)], [user_dir])
             .with_project_files([format!("{name}.toml")])
-            .with_system_dir(system_root.join(name))
+            .with_system_dirs([system_root.join(name)])
             .with_parent_search(true)
     }
 
@@ -158,17 +170,43 @@ impl Hierarchy {
         self
     }
 
-    /// Add the machine-wide directory, the lowest-precedence scope.
+    /// Add machine-wide directories, the lowest-precedence scope.
     #[must_use]
-    pub fn with_system_dir(mut self, system_dir: impl Into<PathBuf>) -> Self {
-        self.system_dir = Some(system_dir.into());
+    pub fn with_system_dirs<I, S>(mut self, system_dirs: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<PathBuf>,
+    {
+        self.system_dirs = system_dirs.into_iter().map(Into::into).collect();
         self
     }
 
     /// Drop the machine-wide scope, leaving project and user scopes only.
     #[must_use]
     pub fn without_system_dir(mut self) -> Self {
-        self.system_dir = None;
+        self.system_dirs.clear();
+        self
+    }
+
+    /// Set the project directories, relative to the working directory.
+    #[must_use]
+    pub fn with_project_dirs<I, S>(mut self, project_dirs: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<PathBuf>,
+    {
+        self.project_dirs = project_dirs.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Set the user directories, relative to the home directory.
+    #[must_use]
+    pub fn with_user_dirs<I, S>(mut self, user_dirs: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<PathBuf>,
+    {
+        self.user_dirs = user_dirs.into_iter().map(Into::into).collect();
         self
     }
 
@@ -213,34 +251,32 @@ impl Hierarchy {
     #[must_use]
     pub fn locations_in(&self, cwd: &Path, home: &Path) -> Vec<Location> {
         let mut locations = Vec::new();
-        if self.search_parents {
-            let mut directory = Some(cwd);
-            while let Some(base) = directory {
-                locations.extend(named_locations(base, &self.project_files, Scope::Project));
+        let mut directory = Some(cwd);
+        while let Some(base) = directory {
+            locations.extend(named_locations(base, &self.project_files, Scope::Project));
+            for project_dir in &self.project_dirs {
                 locations.extend(directory_locations(
-                    &base.join(&self.project_dir),
+                    &base.join(project_dir),
                     &self.entry,
                     &self.dropins,
                     Scope::Project,
                 ));
-                directory = base.parent();
             }
-        } else {
-            locations.extend(named_locations(cwd, &self.project_files, Scope::Project));
+            directory = if self.search_parents {
+                base.parent()
+            } else {
+                None
+            };
+        }
+        for user_dir in &self.user_dirs {
             locations.extend(directory_locations(
-                &cwd.join(&self.project_dir),
+                &home.join(user_dir),
                 &self.entry,
                 &self.dropins,
-                Scope::Project,
+                Scope::User,
             ));
         }
-        locations.extend(directory_locations(
-            &home.join(&self.user_dir),
-            &self.entry,
-            &self.dropins,
-            Scope::User,
-        ));
-        if let Some(system_dir) = &self.system_dir {
+        for system_dir in &self.system_dirs {
             locations.extend(directory_locations(
                 system_dir,
                 &self.entry,
@@ -267,13 +303,14 @@ impl Hierarchy {
     /// The shared entry file of a scope: the file a write belongs in.
     ///
     /// The target is never a local variant and never a drop-in fragment. It is
-    /// [`None`] when the scope is not part of the layout.
+    /// the entry of the first configured directory of the scope, and [`None`]
+    /// when the scope is not part of the layout.
     #[must_use]
     pub fn writable_location(&self, scope: Scope, cwd: &Path, home: &Path) -> Option<PathBuf> {
         let directory = match scope {
-            Scope::Project => cwd.join(&self.project_dir),
-            Scope::User => home.join(&self.user_dir),
-            Scope::System => self.system_dir.clone()?,
+            Scope::Project => cwd.join(self.project_dirs.first()?),
+            Scope::User => home.join(self.user_dirs.first()?),
+            Scope::System => self.system_dirs.first()?.clone(),
         };
         Some(directory.join(&self.entry))
     }
@@ -611,7 +648,7 @@ mod tests {
     }
 
     fn layout() -> Hierarchy {
-        Hierarchy::new(".config/demo", ".config/demo").with_project_files(["demo.toml"])
+        Hierarchy::new([".config/demo"], [".config/demo"]).with_project_files(["demo.toml"])
     }
 
     #[test]
@@ -644,7 +681,7 @@ mod tests {
         ] {
             touch(path);
         }
-        let hierarchy = layout().with_system_dir(&system);
+        let hierarchy = layout().with_system_dirs([system.clone()]);
         assert_eq!(
             hierarchy.discover_in(&cwd, &home),
             vec![
@@ -667,14 +704,14 @@ mod tests {
         // The XDG root is injected: the crate cannot set the environment, so
         // a test that read it would depend on the machine it runs on.
         let hierarchy = Hierarchy::for_app_with_xdg("myapp", None);
-        assert_eq!(hierarchy.project_dir, PathBuf::from(".config/myapp"));
-        assert_eq!(hierarchy.user_dir, PathBuf::from(".config/myapp"));
+        assert_eq!(hierarchy.project_dirs, vec![PathBuf::from(".config/myapp")]);
+        assert_eq!(hierarchy.user_dirs, vec![PathBuf::from(".config/myapp")]);
         assert_eq!(hierarchy.project_files, vec!["myapp.toml"]);
-        assert_eq!(hierarchy.system_dir, Some(PathBuf::from("/etc/myapp")));
+        assert_eq!(hierarchy.system_dirs, vec![PathBuf::from("/etc/myapp")]);
         assert!(hierarchy.search_parents);
 
         let custom = Hierarchy::for_app_in_with_xdg("myapp", "/opt", None);
-        assert_eq!(custom.system_dir, Some(PathBuf::from("/opt/myapp")));
+        assert_eq!(custom.system_dirs, vec![PathBuf::from("/opt/myapp")]);
     }
 
     #[test]
@@ -685,13 +722,13 @@ mod tests {
         // itself is covered by the tests that inject the root.
         let hierarchy = Hierarchy::for_app("myapp");
         let expected = Hierarchy::for_app_with_xdg("myapp", xdg_config_home());
-        assert_eq!(hierarchy.user_dir, expected.user_dir);
-        assert_eq!(hierarchy.project_dir, PathBuf::from(".config/myapp"));
+        assert_eq!(hierarchy.user_dirs, expected.user_dirs);
+        assert_eq!(hierarchy.project_dirs, vec![PathBuf::from(".config/myapp")]);
 
         let custom = Hierarchy::for_app_in("myapp", "/opt");
         let expected = Hierarchy::for_app_in_with_xdg("myapp", "/opt", xdg_config_home());
-        assert_eq!(custom.user_dir, expected.user_dir);
-        assert_eq!(custom.system_dir, Some(PathBuf::from("/opt/myapp")));
+        assert_eq!(custom.user_dirs, expected.user_dirs);
+        assert_eq!(custom.system_dirs, vec![PathBuf::from("/opt/myapp")]);
     }
 
     #[test]
@@ -707,6 +744,59 @@ mod tests {
             layout().with_parent_search(true).discover_in(&cwd, &home),
             vec![child, parent]
         );
+    }
+
+    #[test]
+    fn searches_every_project_directory_in_order() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cwd = temp.path().join("project");
+        let home = temp.path().join("home");
+        let named = cwd.join("demo.toml");
+        let canonical = cwd.join(".config/demo/config.toml");
+        let legacy = cwd.join(".legacy/demo/config.toml");
+        for path in [&named, &canonical, &legacy] {
+            touch(path);
+        }
+        let hierarchy = Hierarchy::new(
+            [".config/demo", ".legacy/demo"],
+            std::iter::empty::<PathBuf>(),
+        )
+        .with_project_files(["demo.toml"]);
+        assert_eq!(
+            hierarchy.discover_in(&cwd, &home),
+            vec![named, canonical, legacy]
+        );
+    }
+
+    #[test]
+    fn parent_search_covers_every_project_directory() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cwd = temp.path().join("repo/nested");
+        let home = temp.path().join("home");
+        let parent_canonical = temp.path().join("repo/.config/demo/config.toml");
+        let parent_legacy = temp.path().join("repo/.legacy/demo/config.toml");
+        let child_legacy = cwd.join(".legacy/demo/config.toml");
+        for path in [&parent_canonical, &parent_legacy, &child_legacy] {
+            touch(path);
+        }
+        let hierarchy = Hierarchy::new(
+            [".config/demo", ".legacy/demo"],
+            std::iter::empty::<PathBuf>(),
+        )
+        .with_parent_search(true);
+        assert_eq!(
+            hierarchy.discover_in(&cwd, &home),
+            vec![child_legacy, parent_canonical, parent_legacy]
+        );
+    }
+
+    #[test]
+    fn builders_replace_scope_directories() {
+        let hierarchy = Hierarchy::new([".config/demo"], [".config/demo"])
+            .with_project_dirs([".legacy/demo"])
+            .with_user_dirs([".demo"]);
+        assert_eq!(hierarchy.project_dirs, vec![PathBuf::from(".legacy/demo")]);
+        assert_eq!(hierarchy.user_dirs, vec![PathBuf::from(".demo")]);
     }
 
     #[test]
@@ -766,7 +856,9 @@ mod tests {
         let system = temp.path().join("etc/demo");
         let main = cwd.join(".config/demo/config.toml");
         touch(&main);
-        let locations = layout().with_system_dir(&system).locations_in(&cwd, &home);
+        let locations = layout()
+            .with_system_dirs([system.clone()])
+            .locations_in(&cwd, &home);
         assert_eq!(locations.len(), 16);
         assert_eq!(locations[0].path, cwd.join(".demo.local.toml"));
         assert!(locations[0].local);
@@ -795,7 +887,7 @@ mod tests {
     fn deduplicates_locations_and_keeps_the_closest_scope() {
         let temp = tempfile::tempdir().expect("tempdir");
         let root = temp.path();
-        let hierarchy = Hierarchy::new(".config/demo", ".config/demo")
+        let hierarchy = Hierarchy::new([".config/demo"], [".config/demo"])
             .with_project_files(["demo.toml", "demo.toml"]);
         let locations = hierarchy.locations_in(root, root);
         assert_eq!(locations.len(), 8);
@@ -817,7 +909,7 @@ mod tests {
         let cwd = temp.path().join("project");
         let home = temp.path().join("home");
         let system = temp.path().join("etc/demo");
-        let hierarchy = layout().with_system_dir(&system);
+        let hierarchy = layout().with_system_dirs([system.clone()]);
         assert_eq!(
             hierarchy.writable_location(Scope::Project, &cwd, &home),
             Some(cwd.join(".config/demo/config.toml"))
@@ -831,6 +923,12 @@ mod tests {
             Some(system.join("config.toml"))
         );
         assert_eq!(layout().writable_location(Scope::System, &cwd, &home), None);
+
+        let multi = layout().with_project_dirs([".config/demo", ".legacy/demo"]);
+        assert_eq!(
+            multi.writable_location(Scope::Project, &cwd, &home),
+            Some(cwd.join(".config/demo/config.toml"))
+        );
 
         let custom = Hierarchy {
             entry: "main.toml".to_owned(),
@@ -847,7 +945,7 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let cwd = temp.path().join("project");
         let home = temp.path().join("home");
-        let hierarchy = Hierarchy::new(".config/demo", ".config/demo")
+        let hierarchy = Hierarchy::new([".config/demo"], [".config/demo"])
             .with_project_files(["extra.toml", "myapp.toml"]);
         let locations = hierarchy.locations_in(&cwd, &home);
         let paths: Vec<PathBuf> = locations
@@ -873,17 +971,17 @@ mod tests {
     fn honours_the_xdg_config_home() {
         let xdg = PathBuf::from("/xdg");
         let hierarchy = Hierarchy::for_app_with_xdg("myapp", Some(xdg.clone()));
-        assert_eq!(hierarchy.user_dir, xdg.join("myapp"));
-        assert_eq!(hierarchy.project_dir, PathBuf::from(".config/myapp"));
-        assert_eq!(hierarchy.system_dir, Some(PathBuf::from("/etc/myapp")));
+        assert_eq!(hierarchy.user_dirs, vec![xdg.join("myapp")]);
+        assert_eq!(hierarchy.project_dirs, vec![PathBuf::from(".config/myapp")]);
+        assert_eq!(hierarchy.system_dirs, vec![PathBuf::from("/etc/myapp")]);
         assert!(hierarchy.search_parents);
 
         let plain = Hierarchy::for_app_with_xdg("myapp", None);
-        assert_eq!(plain.user_dir, PathBuf::from(".config/myapp"));
+        assert_eq!(plain.user_dirs, vec![PathBuf::from(".config/myapp")]);
 
         let custom = Hierarchy::for_app_in_with_xdg("myapp", "/opt", Some(xdg.clone()));
-        assert_eq!(custom.system_dir, Some(PathBuf::from("/opt/myapp")));
-        assert_eq!(custom.user_dir, xdg.join("myapp"));
+        assert_eq!(custom.system_dirs, vec![PathBuf::from("/opt/myapp")]);
+        assert_eq!(custom.user_dirs, vec![xdg.join("myapp")]);
     }
 
     #[test]
@@ -892,7 +990,7 @@ mod tests {
         let home = temp.path().join("home");
         let config = temp.path().join("xdg/demo/config.toml");
         touch(&config);
-        let hierarchy = Hierarchy::new(".config/demo", temp.path().join("xdg/demo"));
+        let hierarchy = Hierarchy::new([".config/demo"], [temp.path().join("xdg/demo")]);
         assert_eq!(
             hierarchy.discover_in(&temp.path().join("project"), &home),
             vec![config]
@@ -926,7 +1024,7 @@ mod tests {
         let hierarchy = Hierarchy::for_app("demo")
             .with_parent_search(false)
             .without_system_dir();
-        assert_eq!(hierarchy.system_dir, None);
+        assert!(hierarchy.system_dirs.is_empty());
         assert_eq!(hierarchy.discover_in(&cwd, &home), vec![project]);
     }
 

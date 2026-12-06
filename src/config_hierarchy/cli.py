@@ -77,8 +77,9 @@ def doctor(
         "name": name,
         "cwd": str(cwd_path),
         "home": str(home_path),
-        "user_dir": str(home_path / hierarchy.user_dir),
-        "system_dir": str(hierarchy.system_dir) if hierarchy.system_dir is not None else None,
+        "project_dirs": [str(cwd_path / path) for path in hierarchy.project_dirs],
+        "user_dirs": [str(home_path / path) for path in hierarchy.user_dirs],
+        "system_dirs": [str(path) for path in hierarchy.system_dirs],
         "search_parents": hierarchy.search_parents,
         "files": [location_report(location) for location in locations],
         "layers": [layer_report(layer) for layer in layers],
@@ -133,8 +134,9 @@ def print_text(report: dict[str, Any]) -> None:
     print(f"config-hierarchy doctor: {report['name']}")
     print(f"  cwd:        {report['cwd']}")
     print(f"  home:       {report['home']}")
-    print(f"  user dir:   {report['user_dir']}")
-    print(f"  system dir: {report['system_dir']}")
+    print(f"  project dirs: {', '.join(report['project_dirs']) or '(none)'}")
+    print(f"  user dirs:    {', '.join(report['user_dirs']) or '(none)'}")
+    print(f"  system dirs:  {', '.join(report['system_dirs']) or '(none)'}")
     print(f"  parents:    {'yes' if report['search_parents'] else 'no'}")
     print()
     print("write targets:")

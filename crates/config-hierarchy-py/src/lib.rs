@@ -155,12 +155,12 @@ fn native_error(error: config_hierarchy::Error) -> PyErr {
 }
 
 #[pyfunction]
-#[pyo3(signature = (project_dir, user_dir, system_dir, project_files, entry, dropins, search_parents, cwd, home))]
+#[pyo3(signature = (project_dirs, user_dirs, system_dirs, project_files, entry, dropins, search_parents, cwd, home))]
 #[allow(clippy::too_many_arguments)]
 fn discover(
-    project_dir: PathBuf,
-    user_dir: PathBuf,
-    system_dir: Option<PathBuf>,
+    project_dirs: Vec<PathBuf>,
+    user_dirs: Vec<PathBuf>,
+    system_dirs: Vec<PathBuf>,
     project_files: Vec<String>,
     entry: String,
     dropins: String,
@@ -169,9 +169,9 @@ fn discover(
     home: PathBuf,
 ) -> Vec<PathBuf> {
     hierarchy(
-        project_dir,
-        user_dir,
-        system_dir,
+        project_dirs,
+        user_dirs,
+        system_dirs,
         project_files,
         entry,
         dropins,
@@ -182,12 +182,12 @@ fn discover(
 
 /// Every candidate location, closest first, as `(path, scope, local, dropin)`.
 #[pyfunction]
-#[pyo3(signature = (project_dir, user_dir, system_dir, project_files, entry, dropins, search_parents, cwd, home))]
+#[pyo3(signature = (project_dirs, user_dirs, system_dirs, project_files, entry, dropins, search_parents, cwd, home))]
 #[allow(clippy::too_many_arguments)]
 fn locations(
-    project_dir: PathBuf,
-    user_dir: PathBuf,
-    system_dir: Option<PathBuf>,
+    project_dirs: Vec<PathBuf>,
+    user_dirs: Vec<PathBuf>,
+    system_dirs: Vec<PathBuf>,
     project_files: Vec<String>,
     entry: String,
     dropins: String,
@@ -196,9 +196,9 @@ fn locations(
     home: PathBuf,
 ) -> Vec<(PathBuf, String, bool, bool)> {
     hierarchy(
-        project_dir,
-        user_dir,
-        system_dir,
+        project_dirs,
+        user_dirs,
+        system_dirs,
         project_files,
         entry,
         dropins,
@@ -218,12 +218,12 @@ fn locations(
 }
 
 #[pyfunction]
-#[pyo3(signature = (project_dir, user_dir, system_dir, project_files, entry, dropins, search_parents, cwd, home, scope))]
+#[pyo3(signature = (project_dirs, user_dirs, system_dirs, project_files, entry, dropins, search_parents, cwd, home, scope))]
 #[allow(clippy::too_many_arguments)]
 fn writable_location(
-    project_dir: PathBuf,
-    user_dir: PathBuf,
-    system_dir: Option<PathBuf>,
+    project_dirs: Vec<PathBuf>,
+    user_dirs: Vec<PathBuf>,
+    system_dirs: Vec<PathBuf>,
     project_files: Vec<String>,
     entry: String,
     dropins: String,
@@ -239,9 +239,9 @@ fn writable_location(
         _ => return None,
     };
     hierarchy(
-        project_dir,
-        user_dir,
-        system_dir,
+        project_dirs,
+        user_dirs,
+        system_dirs,
         project_files,
         entry,
         dropins,
@@ -251,18 +251,18 @@ fn writable_location(
 }
 
 fn hierarchy(
-    project_dir: PathBuf,
-    user_dir: PathBuf,
-    system_dir: Option<PathBuf>,
+    project_dirs: Vec<PathBuf>,
+    user_dirs: Vec<PathBuf>,
+    system_dirs: Vec<PathBuf>,
     project_files: Vec<String>,
     entry: String,
     dropins: String,
     search_parents: bool,
 ) -> Hierarchy {
     Hierarchy {
-        project_dir,
-        user_dir,
-        system_dir,
+        project_dirs,
+        user_dirs,
+        system_dirs,
         project_files,
         entry,
         dropins,

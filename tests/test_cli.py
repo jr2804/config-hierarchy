@@ -49,8 +49,9 @@ def test_doctor_json_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
     report = json.loads(capsys.readouterr().out)
     assert report["name"] == "demo"
     assert report["cwd"] == str(cwd)
-    assert report["user_dir"] == str(tmp_path / "home" / ".config" / "demo")
-    assert report["system_dir"] == str(tmp_path / "etc" / "demo")
+    assert report["project_dirs"] == [str(tmp_path / "project" / ".config" / "demo")]
+    assert report["user_dirs"] == [str(tmp_path / "home" / ".config" / "demo")]
+    assert report["system_dirs"] == [str(tmp_path / "etc" / "demo")]
     assert report["search_parents"] is True
     assert [entry["path"] for entry in report["files"][:4]] == [
         str(cwd / ".demo.local.toml"),

@@ -82,10 +82,10 @@ def test_locations_mark_drop_ins(tmp_path: Path) -> None:
 
 def test_for_app_defaults() -> None:
     hierarchy = Hierarchy.for_app("myapp")
-    assert hierarchy.project_dir == Path(".config") / "myapp"
-    assert hierarchy.user_dir == Path(".config") / "myapp"
+    assert hierarchy.project_dirs == (Path(".config") / "myapp",)
+    assert hierarchy.user_dirs == (Path(".config") / "myapp",)
     assert hierarchy.project_files == ("myapp.toml",)
-    assert hierarchy.system_dir == Path("/etc") / "myapp"
+    assert hierarchy.system_dirs == (Path("/etc") / "myapp",)
     assert hierarchy.search_parents is True
     assert Hierarchy.for_app("myapp", system_root=Path("/opt"), project_files=()).project_files == ()
 
@@ -100,6 +100,12 @@ def test_names_the_file_a_write_belongs_in(tmp_path: Path) -> None:
     assert hierarchy.writable_location("unknown", cwd=cwd, home=home) is None
     assert layout().writable_location("system", cwd=cwd, home=home) is None
 
+    multi = Hierarchy(
+        project_dirs=(Path(".config") / "demo", Path(".legacy") / "demo"),
+        user_dirs=(Path(".config") / "demo",),
+    )
+    assert multi.writable_location("project", cwd=cwd, home=home) == cwd / ".config" / "demo" / "config.toml"
+
 
 def test_for_app_honors_xdg_config_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     xdg = tmp_path / "xdg"
@@ -109,16 +115,16 @@ def test_for_app_honors_xdg_config_home(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
 
     hierarchy = Hierarchy.for_app("demo")
-    assert hierarchy.user_dir == xdg / "demo"
+    assert hierarchy.user_dirs == (xdg / "demo",)
     assert hierarchy.discover(cwd=tmp_path / "project", home=home) == [config]
 
-    assert Hierarchy.for_app("demo", xdg_config_home=xdg).user_dir == xdg / "demo"
-    assert Hierarchy.for_app("demo", use_xdg=False).user_dir == Path(".config") / "demo"
+    assert Hierarchy.for_app("demo", xdg_config_home=xdg).user_dirs == (xdg / "demo",)
+    assert Hierarchy.for_app("demo", use_xdg=False).user_dirs == (Path(".config") / "demo",)
 
     monkeypatch.setenv("XDG_CONFIG_HOME", "")
-    assert Hierarchy.for_app("demo").user_dir == Path(".config") / "demo"
+    assert Hierarchy.for_app("demo").user_dirs == (Path(".config") / "demo",)
     monkeypatch.setenv("XDG_CONFIG_HOME", "relative/path")
-    assert Hierarchy.for_app("demo").user_dir == Path(".config") / "demo"
+    assert Hierarchy.for_app("demo").user_dirs == (Path(".config") / "demo",)
 
 
 def test_for_app_can_drop_parent_search_and_system_scope(tmp_path: Path) -> None:
@@ -129,7 +135,7 @@ def test_for_app_can_drop_parent_search_and_system_scope(tmp_path: Path) -> None
     machine = write(tmp_path / "etc" / "demo" / "config.toml")
 
     hierarchy = Hierarchy.for_app("demo", search_parents=False, system_root=None)
-    assert hierarchy.system_dir is None
+    assert hierarchy.system_dirs == ()
     assert hierarchy.search_parents is False
     assert hierarchy.discover(cwd=cwd, home=home) == [child]
     scopes = {location.scope for location in hierarchy.locations(cwd=cwd, home=home)}
@@ -145,8 +151,8 @@ def test_project_file_variants_keep_their_own_group(tmp_path: Path) -> None:
     for name in ("extra.toml", "myapp.toml", ".extra.toml", ".myapp.toml"):
         write(cwd / name)
     hierarchy = Hierarchy(
-        project_dir=Path(".config") / "demo",
-        user_dir=Path(".config") / "demo",
+        project_dirs=(Path(".config") / "demo",),
+        user_dirs=(Path(".config") / "demo",),
         project_files=("extra.toml", "myapp.toml"),
     )
     found = [location.path for location in hierarchy.locations(cwd=cwd, home=home) if location.path.is_file()]
@@ -156,6 +162,34 @@ def test_project_file_variants_keep_their_own_group(tmp_path: Path) -> None:
         cwd / ".myapp.toml",
         cwd / "myapp.toml",
     ]
+
+
+def test_multiple_directories_per_scope_keep_their_order(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    home = tmp_path / "home"
+    named = write(cwd / "demo.toml")
+    canonical = write(cwd / ".config" / "demo" / "config.toml")
+    legacy = write(cwd / ".legacy" / "demo" / "config.toml")
+    hierarchy = Hierarchy(
+        project_dirs=(Path(".config") / "demo", Path(".legacy") / "demo"),
+        user_dirs=(),
+        project_files=("demo.toml",),
+    )
+    assert hierarchy.discover(cwd=cwd, home=home) == [named, canonical, legacy]
+
+
+def test_parent_search_applies_to_every_project_directory(tmp_path: Path) -> None:
+    cwd = tmp_path / "repo" / "nested"
+    home = tmp_path / "home"
+    parent_canonical = write(tmp_path / "repo" / ".config" / "demo" / "config.toml")
+    parent_legacy = write(tmp_path / "repo" / ".legacy" / "demo" / "config.toml")
+    child_legacy = write(cwd / ".legacy" / "demo" / "config.toml")
+    hierarchy = Hierarchy(
+        project_dirs=(Path(".config") / "demo", Path(".legacy") / "demo"),
+        user_dirs=(),
+        search_parents=True,
+    )
+    assert hierarchy.discover(cwd=cwd, home=home) == [child_legacy, parent_canonical, parent_legacy]
 
 
 def test_for_app_searches_parent_directories(tmp_path: Path) -> None:
@@ -214,10 +248,10 @@ def test_expand_deduplicates(tmp_path: Path) -> None:
 
 def layout(system_dir: Path | None = None) -> Hierarchy:
     return Hierarchy(
-        project_dir=Path(".config") / "demo",
-        user_dir=Path(".config") / "demo",
+        project_dirs=(Path(".config") / "demo",),
+        user_dirs=(Path(".config") / "demo",),
         project_files=("demo.toml",),
-        system_dir=system_dir,
+        system_dirs=() if system_dir is None else (system_dir,),
     )
 
 

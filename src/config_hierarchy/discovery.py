@@ -25,9 +25,11 @@ class Location:
 class Hierarchy:
     """A mise-style layout: project files, project config, user config, system config.
 
-    `project_dir` and `user_dir` are relative to the working directory and the home
-    directory respectively; `system_dir` is absolute. `project_files` are relative to
-    the working directory and take precedence over everything else.
+    `project_dirs` and `user_dirs` are relative to the working directory and the
+    home directory respectively; `system_dirs` are absolute. A scope may have
+    several directories, searched in the order given; the first one is the target
+    of `writable_location`. `project_files` are relative to the working directory
+    and take precedence over every directory.
 
     Every shared file `name.toml` also has local variants that outrank it:
     `.name.local.toml`, `name.local.toml`, and the hidden `.name.toml`. Every
@@ -35,10 +37,10 @@ class Hierarchy:
     file rank above the shared file of the second one.
     """
 
-    project_dir: Path
-    user_dir: Path
+    project_dirs: tuple[Path, ...]
+    user_dirs: tuple[Path, ...]
     project_files: tuple[str, ...] = ()
-    system_dir: Path | None = None
+    system_dirs: tuple[Path, ...] = ()
     entry: str = "config.toml"
     dropins: str = "conf.d"
     search_parents: bool = False
@@ -93,18 +95,18 @@ class Hierarchy:
         `xdg_config_home` forces that path, and `use_xdg=False` ignores the variable.
         """
         return cls(
-            project_dir=Path(".config") / name,
-            user_dir=cls._user_dir(name, xdg_config_home, use_xdg),
+            project_dirs=(Path(".config") / name,),
+            user_dirs=(cls._user_dir(name, xdg_config_home, use_xdg),),
             project_files=(f"{name}.toml",) if project_files is None else project_files,
-            system_dir=None if system_root is None else system_root / name,
+            system_dirs=() if system_root is None else (system_root / name,),
             search_parents=search_parents,
         )
 
-    def _arguments(self, cwd: Path | None, home: Path | None) -> tuple[Path, Path, Path | None, list[str], str, str, bool, Path, Path]:
+    def _arguments(self, cwd: Path | None, home: Path | None) -> tuple[list[Path], list[Path], list[Path], list[str], str, str, bool, Path, Path]:
         return (
-            self.project_dir,
-            self.user_dir,
-            self.system_dir,
+            list(self.project_dirs),
+            list(self.user_dirs),
+            list(self.system_dirs),
             list(self.project_files),
             self.entry,
             self.dropins,

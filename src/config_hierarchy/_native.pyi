@@ -18,9 +18,9 @@ class NativeUnsupportedFormat(NativeError):
     path: str
 
 def discover(
-    project_dir: StrPath,
-    user_dir: StrPath,
-    system_dir: StrPath | None,
+    project_dirs: Sequence[StrPath],
+    user_dirs: Sequence[StrPath],
+    system_dirs: Sequence[StrPath],
     project_files: Sequence[str],
     entry: str,
     dropins: str,
@@ -29,9 +29,9 @@ def discover(
     home: StrPath,
 ) -> list[Path]: ...
 def locations(
-    project_dir: StrPath,
-    user_dir: StrPath,
-    system_dir: StrPath | None,
+    project_dirs: Sequence[StrPath],
+    user_dirs: Sequence[StrPath],
+    system_dirs: Sequence[StrPath],
     project_files: Sequence[str],
     entry: str,
     dropins: str,
@@ -71,9 +71,9 @@ def resolve_paths(
     keys: Sequence[str],
 ) -> list[tuple[str, str, str | None, bool]]: ...
 def writable_location(
-    project_dir: StrPath,
-    user_dir: StrPath,
-    system_dir: StrPath | None,
+    project_dirs: Sequence[StrPath],
+    user_dirs: Sequence[StrPath],
+    system_dirs: Sequence[StrPath],
     project_files: Sequence[str],
     entry: str,
     dropins: str,
