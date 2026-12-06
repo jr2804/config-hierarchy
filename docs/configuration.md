@@ -158,6 +158,18 @@ unset and has no default is an error that names the variable and the file;
 `strict=False` leaves the placeholder in place. Without `interpolate=True` the
 values are returned verbatim.
 
+The interpolation happens after parsing, so the placeholder has to be a quoted
+string — `${PORT}` on its own is not valid TOML and the file fails to parse
+before the interpolation runs:
+
+```toml
+timeout = "${PORT}"   # the string "8080"
+```
+
+The result is therefore always a string. A number, a boolean and a datetime in
+the file are never touched, and a value that was a number does not stay one: a
+schema that wants an integer has to coerce the string itself.
+
 ### Layers that are not files
 
 The environment and the command line are configuration sources too. A layer that
