@@ -397,12 +397,22 @@ impl MergedConfig<toml::Table> {
 /// reported as overridden. `load([a, b])` and `load([b, a])` therefore return
 /// different winners.
 ///
+/// A file whose extension is not `toml` is rejected before it is read, so a
+/// YAML file reports the unsupported format instead of a TOML parse error.
+///
 /// # Errors
 ///
-/// Returns [`Error::Read`] or [`Error::Parse`] with the failing path.
+/// Returns [`Error::Read`], [`Error::Parse`] or [`Error::UnsupportedFormat`]
+/// with the failing path.
 pub fn load(paths: &[PathBuf]) -> Result<MergedConfig<toml::Table>, Error> {
     let mut files = Vec::with_capacity(paths.len());
     for path in paths {
+        if let Some(extension) = unsupported_extension(path) {
+            return Err(Error::UnsupportedFormat {
+                path: path.clone(),
+                extension,
+            });
+        }
         let text = std::fs::read_to_string(path).map_err(|source| Error::Read {
             path: path.clone(),
             source,
@@ -417,6 +427,17 @@ pub fn load(paths: &[PathBuf]) -> Result<MergedConfig<toml::Table>, Error> {
         });
     }
     Ok(MergedConfig { files })
+}
+
+/// The extension of a path, when it names a format the library cannot read.
+///
+/// A path without an extension is read as TOML, and so is a hidden `.toml`.
+fn unsupported_extension(path: &Path) -> Option<String> {
+    let extension = path.extension()?.to_str()?;
+    if extension.is_empty() || extension.eq_ignore_ascii_case("toml") {
+        return None;
+    }
+    Some(format!(".{extension}"))
 }
 
 #[cfg(test)]
@@ -528,6 +549,26 @@ mod tests {
         let bad = write(&temp.path().join("bad.toml"), "not = [valid\n");
         let error = load(std::slice::from_ref(&bad)).expect_err("parse error");
         assert!(error.to_string().starts_with(&bad.display().to_string()));
+    }
+
+    #[test]
+    fn rejects_files_that_are_not_toml() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let yaml = write(&temp.path().join("c.yaml"), "crawl:\n");
+        let error = load(std::slice::from_ref(&yaml)).expect_err("format error");
+        assert!(error.to_string().contains("unsupported config format '.yaml'"));
+        assert!(error.to_string().contains("only TOML is supported"));
+        assert!(error.to_string().contains(&yaml.display().to_string()));
+
+        let json = write(&temp.path().join("c.json"), "{}\n");
+        let error = load(std::slice::from_ref(&json)).expect_err("format error");
+        assert!(error.to_string().contains("unsupported config format '.json'"));
+
+        // A file without an extension and a hidden `.toml` are still TOML.
+        let plain = write(&temp.path().join("config"), "a = 1\n");
+        assert_eq!(load(std::slice::from_ref(&plain)).expect("load").files.len(), 1);
+        let hidden = write(&temp.path().join(".toml"), "a = 1\n");
+        assert_eq!(load(std::slice::from_ref(&hidden)).expect("load").files.len(), 1);
     }
 
     #[test]

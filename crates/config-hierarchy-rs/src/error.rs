@@ -27,6 +27,13 @@ pub enum Error {
         /// Underlying TOML error.
         source: toml::de::Error,
     },
+    /// A file has a format the library does not support.
+    UnsupportedFormat {
+        /// Path of the file.
+        path: PathBuf,
+        /// The extension that was found, including the dot.
+        extension: String,
+    },
     /// A section expected to be a table has another type.
     SectionNotTable {
         /// File containing the section.
@@ -59,6 +66,13 @@ impl fmt::Display for Error {
                 write!(f, "cannot read {}: {source}", path.display())
             }
             Self::Parse { path, source } => write!(f, "{}: {source}", path.display()),
+            Self::UnsupportedFormat { path, extension } => {
+                write!(
+                    f,
+                    "{}: unsupported config format '{extension}'; only TOML is supported",
+                    path.display()
+                )
+            }
             Self::SectionNotTable { path, key } => {
                 write!(f, "{}: [{key}] must be a table", path.display())
             }
@@ -104,6 +118,14 @@ mod tests {
         assert_eq!(
             Error::NoHomeDir.to_string(),
             "cannot determine home directory"
+        );
+        assert_eq!(
+            Error::UnsupportedFormat {
+                path: PathBuf::from("c.yaml"),
+                extension: ".yaml".to_owned(),
+            }
+            .to_string(),
+            "c.yaml: unsupported config format '.yaml'; only TOML is supported"
         );
     }
 

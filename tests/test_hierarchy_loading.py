@@ -27,6 +27,23 @@ def test_load_invalid_toml(tmp_path: Path) -> None:
         load([path])
 
 
+def test_load_rejects_other_formats(tmp_path: Path) -> None:
+    yaml = write(tmp_path / "c.yaml", "crawl:\n")
+    with pytest.raises(HierarchyError, match=r"unsupported config format '\.yaml'"):
+        load([yaml])
+    with pytest.raises(HierarchyError, match="only TOML is supported"):
+        load([yaml])
+    with pytest.raises(HierarchyError, match="c.yaml"):
+        load([yaml])
+
+    json = write(tmp_path / "c.json", "{}\n")
+    with pytest.raises(HierarchyError, match=r"unsupported config format '\.json'"):
+        load([json])
+
+    plain = write(tmp_path / "config", "a = 1\n")
+    assert load([plain]).files[0].path == plain
+
+
 def test_tables_merge_in_order(tmp_path: Path) -> None:
     first = write(tmp_path / "a.toml", "[groups.x]\nsources = ['one']\n")
     second = write(tmp_path / "b.toml", "[groups.y]\nsources = ['two']\n")

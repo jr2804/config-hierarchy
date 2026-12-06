@@ -116,6 +116,13 @@ for setting in overlay.settings:
 highest precedence, so a key that several files set keeps the value of the first one
 and every later definition is reported as overridden.
 
+Only TOML is supported. A file whose extension is not `toml` is rejected before it
+is read, so a YAML file reports the format instead of a TOML parse error:
+
+```text
+/path/c.yaml: unsupported config format '.yaml'; only TOML is supported
+```
+
 `tables()` and `single()` keep the original table-level model:
 
 - `tables("groups")` keeps the first definition of every table and reports later

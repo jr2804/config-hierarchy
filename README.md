@@ -111,7 +111,8 @@ for setting in overlay.settings:
   local variants, sibling `*.toml`, then `conf.d/*.toml`).
 - `load(paths)` reads the files in the given order; the first file has the highest
   precedence, so a key that several files set keeps the value of the first one and
-  every later definition is reported as overridden.
+  every later definition is reported as overridden. Only TOML is supported: a file
+  with another extension is rejected with the format in the message.
 - `MergedConfig.tables()` merges named tables and reports duplicates with both
   origins instead of silently overriding them.
 - `MergedConfig.single()` returns the highest-precedence table plus every
