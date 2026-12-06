@@ -17,6 +17,7 @@ Kept compact — agents hallucinate less when they know where definitions live.
 | Rust core              | `crates/config-hierarchy-rs/`                                   | `src/discovery.rs`, `src/loading.rs`, `src/error.rs`, `Cargo.toml` |
 | PyO3 binding           | `crates/config-hierarchy-py/`                                   | `src/lib.rs`, `Cargo.toml` (cdylib `_native`)   |
 | Workspace metadata     | `Cargo.toml`, `Cargo.lock`                                      | `[workspace.package]` version (stamped at release) |
+| User docs              | `docs/`                                                         | `index.md`, `configuration.md`, `reference/api.md` |
 | Test suite             | `tests/`                                                        | `test_*.py`, `conftest.py`                      |
 | Project metadata       | `pyproject.toml`                                                | `[project]`, `[tool.maturin]`, `[tool.pytest.ini_options]` |
 | Linter/formatter       | `ruff.toml`                                                     | Ruff rule selection, line length                |

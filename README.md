@@ -2,20 +2,24 @@
 
 > Discover, merge and overlay a layered TOML configuration hierarchy.
 
-<!-- markdownlint-disable MD033 -->
 <p align="center">
   <a href="#"><img alt="Python 3.14+" src="https://img.shields.io/badge/python-3.14%2B-3776ab?logo=python"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg"></a>
   <a href="https://github.com/jr2804/config-hierarchy/actions"><img alt="CI" src="https://github.com/jr2804/config-hierarchy/actions/workflows/ci.yml/badge.svg"></a>
 </p>
-<!-- markdownlint-enable MD033 -->
 
-This is the pattern mise, Cargo and many developer tools use: project files first,
-then a project `config.toml` with `conf.d` drop-ins, then the same under the home
-directory. The library finds the files, parses them, and merges their tables while
-keeping the origin of every definition.
+This is the pattern mise, Cargo and many developer tools use: a machine-wide config,
+then a per-user config, then project files from the filesystem root down to the
+working directory. Local overrides and `conf.d` fragments sit inside each layer. The
+library finds the files, parses them, and merges their tables while keeping the
+origin of every definition.
+
+The core is written in Rust and exposed to Python through PyO3; the Python API below
+ships as prebuilt `abi3` wheels for Python 3.14+.
 
 ## Install
+
+Python:
 
 ```bash
 uv add config-hierarchy
@@ -23,45 +27,148 @@ uv add config-hierarchy
 pip install config-hierarchy
 ```
 
-## Usage
+Rust:
+
+```bash
+cargo add config-hierarchy-rs
+```
+
+## Layout
+
+`Hierarchy.for_app("myapp")` is the ready-made mise-style layout:
+
+| Scope   | Location                                                                 |
+| ------- | ------------------------------------------------------------------------ |
+| Project | `myapp.toml` and `.config/myapp/config.toml` in the working directory     |
+| Project | the same two paths in every parent directory up to the filesystem root    |
+| User    | `~/.config/myapp/config.toml`                                             |
+| System  | `/etc/myapp/config.toml`                                                  |
+
+Each config directory also reads `conf.d/*.toml`. Starting in the working directory,
+the project files are checked, then the project directory; the same pair is checked
+in each parent up to the filesystem root. The user directory follows, then the system
+directory. A closer project directory wins over a farther one.
+
+Inside one directory, a local variant outranks the shared file it belongs to:
+
+```text
+.myapp.local.toml   highest
+myapp.local.toml
+.myapp.toml
+myapp.toml          lowest
+```
+
+The same rule applies to `config.toml` and to fragments in `conf.d`. Fragments are
+sorted by name so the alphabetically last fragment wins; the local variant stays in
+its fragment's slot, above the shared file it belongs to.
+
+## Local files and gitignore
+
+Local and hidden variants are for machine-specific values: editor paths, credentials,
+ports, or anything that must not be committed. Add the variants your application
+uses to `.gitignore`; never commit them:
+
+```gitignore
+myapp.local.toml
+.myapp.toml
+.myapp.local.toml
+config.local.toml
+.config.toml
+.config.local.toml
+conf.d/*.local.toml
+conf.d/.*.toml
+conf.d/.*.local.toml
+```
+
+## Python usage
 
 ```python
-from pathlib import Path
-
 from config_hierarchy import Hierarchy, load
 
-hierarchy = Hierarchy(
-    project_dir=Path(".config") / "myapp",
-    home_dir=Path(".config") / "myapp",
-    project_files=("myapp.local.toml",),
-)
-
-paths = hierarchy.discover(cwd=Path.cwd(), home=Path.home())  # closest first
+hierarchy = Hierarchy.for_app("myapp")
+paths = hierarchy.discover()          # existing files, closest first
 merged = load(paths)
 
 groups, duplicates = merged.tables("groups")      # first definition kept
 skillset, overridden = merged.single("skillset")  # closest definition wins
+
+overlay = merged.overlay()
+print(overlay.data["tools"]["node"])
+for setting in overlay.settings:
+    print(setting.key, setting.value, setting.path)
+    for old in setting.overridden:
+        print("  was", old.value, "from", old.path)
 ```
 
 - `Hierarchy.discover()` returns the files that exist, in precedence order.
-- `Hierarchy.expand()` expands explicit files or directories (`config.toml`,
-  sibling `*.toml`, then `conf.d/*.toml`).
+- `Hierarchy.locations()` returns every candidate, including missing files and its
+  `scope`/`local`/`dropin` flags; the doctor CLI uses it.
+- `Hierarchy.expand()` expands explicit files or directories (`config.toml`, its
+  local variants, sibling `*.toml`, then `conf.d/*.toml`).
 - `MergedConfig.tables()` merges named tables and reports duplicates with both
   origins instead of silently overriding them.
 - `MergedConfig.single()` returns the highest-precedence table plus every
   overridden definition.
+- `MergedConfig.overlay()` deep-merges the whole hierarchy. `Overlay.data` is the
+  merged table; `Overlay.settings` records the winning value, its file, and every
+  value it overrode.
 
 Errors (unreadable file, invalid TOML, wrong shape, missing path) raise
-`HierarchyError` with the path in the message. Policy — which sections exist,
-what their keys mean, whether duplicates are fatal — stays in the caller.
+`HierarchyError` with the path in the message. Policy — which sections exist, what
+their keys mean, whether duplicates are fatal — stays in the caller.
+
+## Doctor CLI
+
+```bash
+uv run config-hierarchy doctor --name myapp
+uv run config-hierarchy doctor --name myapp --json
+```
+
+`doctor` (alias `check`) prints the files the application finds, the settings each
+file contributes, the overrides, and any parse or read problems. It exits `1` when a
+found file cannot be read or parsed. Useful options:
+
+- `--cwd`, `--home`, `--system-root` override the scopes.
+- `--project-file NAME` adds a project file; it can be repeated.
+- `--entry NAME` and `--dropins NAME` change the config file and fragment directory.
+- `--no-parents` limits project discovery to the working directory.
+- `--json` emits the same report for tooling.
+
+The command uses Cyclopts for argument parsing and help; it is a thin report over the
+same discovery and overlay logic the library uses.
+
+## Rust usage
+
+```rust
+use config_hierarchy::{Hierarchy, load};
+
+let hierarchy = Hierarchy::for_app("myapp");
+let paths = hierarchy.discover()?;
+let merged = load(&paths)?;
+
+let groups = merged.tables("groups")?;      // groups.tables, groups.duplicates
+let skillset = merged.single("skillset")?;  // skillset.selected, skillset.overridden
+let overlay = merged.overlay();             // overlay.table, overlay.settings
+```
+
+`Hierarchy::for_app_in("myapp", "/opt")` changes the machine-wide root.
+`Hierarchy::new(project_dir, user_dir)` builds a custom layout and defaults to
+current-directory-only discovery; add `.with_parent_search(true)` for the mise
+behavior.
+
+The Rust crate is [`config-hierarchy-rs`](https://crates.io/crates/config-hierarchy-rs).
+It exposes the same discovery, expansion and merge model with `PathBuf` paths and
+`toml::Table` data.
 
 ## Development
 
 ```bash
-mise dev        # install dependencies
-mise test       # pytest with the 100 % coverage gate
-mise lint       # ruff + ty + codespell
-mise docs       # build the documentation site
+mise dev           # install dependencies and build the native extension
+mise test          # pytest + cargo test (100% Python coverage)
+mise test-rust-cov # Rust core line coverage (100%)
+mise lint          # ruff + clippy
+mise format        # pyreorder + ruff + isort + rustfmt
+mise docs          # build the documentation site
 ```
 
 ## License

@@ -1,0 +1,141 @@
+"""Report which configuration files an application finds and what they set."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import Annotated, Any
+
+from cyclopts import App, Parameter
+
+from . import __version__
+from .discovery import Hierarchy, Location
+from .errors import HierarchyError
+from .loading import MergedConfig, Setting, load
+
+app = App(
+    name="config-hierarchy",
+    version=__version__,
+    help="Inspect a layered TOML configuration hierarchy.",
+)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the command line and return the process exit code."""
+    result = app(argv, result_action="return_value")
+    return int(result) if result is not None else 0
+
+
+@app.command(name="doctor", alias="check")
+def doctor(
+    *,
+    name: str,
+    cwd: Path | None = None,
+    home: Path | None = None,
+    system_root: Path = Path("/etc"),
+    project_file: Annotated[list[str] | None, Parameter(name="--project-file", negative_iterable=())] = None,
+    entry: str = "config.toml",
+    dropins: str = "conf.d",
+    parents: Annotated[bool, Parameter(negative="--no-parents")] = True,
+    json_output: Annotated[bool, Parameter(name="--json")] = False,
+) -> int:
+    """List the config files an application finds and the values they set."""
+    hierarchy = replace(
+        Hierarchy.for_app(
+            name,
+            system_root=system_root,
+            project_files=tuple(project_file) if project_file else None,
+        ),
+        entry=entry,
+        dropins=dropins,
+        search_parents=parents,
+    )
+    cwd_path = cwd or Path.cwd()
+    home_path = home or Path.home()
+    locations = hierarchy.locations(cwd=cwd_path, home=home_path)
+    files = []
+    problems: list[dict[str, str]] = []
+    for location in locations:
+        if not location.path.is_file():
+            continue
+        try:
+            files.extend(load([location.path]).files)
+        except HierarchyError as exc:
+            problems.append({"path": str(location.path), "error": str(exc)})
+    overlay = MergedConfig(files=tuple(files)).overlay()
+    report = {
+        "name": name,
+        "cwd": str(cwd_path),
+        "home": str(home_path),
+        "system_dir": str(hierarchy.system_dir) if hierarchy.system_dir is not None else None,
+        "search_parents": hierarchy.search_parents,
+        "files": [location_report(location) for location in locations],
+        "settings": [setting_report(setting) for setting in overlay.settings],
+        "problems": problems,
+    }
+    if json_output:
+        print(json.dumps(report, default=str, indent=2))
+    else:
+        print_text(report)
+    return 1 if problems else 0
+
+
+def location_report(location: Location) -> dict[str, Any]:
+    """One candidate location as a JSON-friendly mapping."""
+    return {
+        "path": str(location.path),
+        "scope": location.scope,
+        "local": location.local,
+        "dropin": location.dropin,
+        "exists": location.path.is_file(),
+    }
+
+
+def setting_report(setting: Setting) -> dict[str, Any]:
+    """One merged value and everything it overrode, as a JSON-friendly mapping."""
+    return {
+        "key": setting.key,
+        "value": setting.value,
+        "path": str(setting.path),
+        "overridden": [{"value": entry.value, "path": str(entry.path)} for entry in setting.overridden],
+    }
+
+
+def print_text(report: dict[str, Any]) -> None:
+    """Print the report for humans."""
+    print(f"config-hierarchy doctor: {report['name']}")
+    print(f"  cwd:        {report['cwd']}")
+    print(f"  home:       {report['home']}")
+    print(f"  system dir: {report['system_dir']}")
+    print(f"  parents:    {'yes' if report['search_parents'] else 'no'}")
+    found = [entry for entry in report["files"] if entry["exists"]]
+    missing = [entry for entry in report["files"] if not entry["exists"]]
+    print()
+    print("config files (closest first):")
+    if not found:
+        print("  (none found)")
+    for index, entry in enumerate(found, start=1):
+        print(f"  {index}. {describe(entry)}")
+    if missing:
+        print(f"searched but not found: {len(missing)} candidate location(s) (use --json for paths)")
+    print()
+    print("settings:")
+    if not report["settings"]:
+        print("  (none)")
+    for setting in report["settings"]:
+        print(f"  {setting['key']} = {setting['value']!r}  (from {setting['path']})")
+        for entry in setting["overridden"]:
+            print(f"      overrides {entry['value']!r} from {entry['path']}")
+    if report["problems"]:
+        print()
+        print("problems:")
+        for problem in report["problems"]:
+            print(f"  - {problem['path']}: {problem['error']}")
+
+
+def describe(entry: dict[str, Any]) -> str:
+    """A one-line description of a candidate location."""
+    kind = "drop-in" if entry["dropin"] else "local" if entry["local"] else "shared"
+    return f"[{entry['scope']} {kind}] {entry['path']}"

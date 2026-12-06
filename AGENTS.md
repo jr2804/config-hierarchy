@@ -131,8 +131,8 @@ Root budget: **200 lines**. Detail that does not fit moves to a state file or a 
 
 _Always-injected_ — keep minimal. Everything else → `.agents/` files.
 
-1. **Python stays dependency-free; the Rust core stays small.** Python runtime
-   code uses only the standard library plus the native module; the Rust core
+1. **Python stays small; the Rust core stays small.** Python runtime code uses the
+   standard library, the native module, and Cyclopts for the CLI; the Rust core
    depends only on `toml` and `indexmap`. A new dependency needs a decision in
    `.agents/HISTORY.md`.
 2. **Order is the contract.** `discover()` returns existing files in precedence

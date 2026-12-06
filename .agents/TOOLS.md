@@ -51,5 +51,6 @@ None project-specific. Available agent skills come from the harness.
 | `mise all`        | test, lint, spell, format, format-md, and docs     |
 | `mise docs`       | Build the documentation site                       |
 | `mise clean`      | Remove build and test artifacts (`cargo clean`)    |
+| `uv run config-hierarchy doctor` | Inspect discovered files, settings and overrides |
 
 Split detail into `.agents/tools/` and list every file here.

@@ -15,6 +15,7 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
+    "cyclopts>=5.7.3",
 ]
 
 [project.urls]
@@ -22,6 +23,9 @@ Homepage = "https://github.com/jr2804/config-hierarchy"
 Repository = "https://github.com/jr2804/config-hierarchy"
 Issues = "https://github.com/jr2804/config-hierarchy/issues"
 Documentation = "https://jr2804.github.io/config-hierarchy/"
+
+[project.scripts]
+config-hierarchy = "config_hierarchy.cli:main"
 
 [dependency-groups]
 dev = [

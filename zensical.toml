@@ -9,6 +9,7 @@ copyright = "Copyright &copy; 2026 Jan.Reimes"
 nav = [
   { "Home" = [
     { "Overview" = "index.md" },
+    { "Configuration" = "configuration.md" },
     { "Credits" = "credits.md" },
     { "License" = "license.md" },
   ] },

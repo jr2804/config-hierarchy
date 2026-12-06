@@ -33,15 +33,16 @@ mise all        # test + lint + spell + format + format-md + docs
 
 ## Layout
 
-- **`src/config_hierarchy/`** — thin Python wrapper over the native module
+- **`src/config_hierarchy/`** — thin Python wrapper over the native module; `cli.py` is the doctor command
 - **`crates/config-hierarchy-rs/`** — Rust core (discovery, loading, errors)
 - **`crates/config-hierarchy-py/`** — PyO3 binding (`_native`)
 - **`tests/`** — pytest suite (100% coverage gate)
-- **`docs/`** — Zensical / MkDocs Material documentation
+- **`docs/`** — Zensical / MkDocs Material documentation, including the configuration guide
 - **`.config/mise/`** — task runner config (`config.toml` + `conf.d/` fragments)
 
 ## Where to dig deeper
 
+- `docs/configuration.md` — scopes, local files, overlay and the doctor CLI
 - `docs/` — user-facing documentation
 - `.agents/HISTORY.md` — past decisions and rationale
 - Source-tree AGENTS.md files — local contracts for each area
