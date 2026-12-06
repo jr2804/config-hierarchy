@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -164,15 +165,32 @@ class MergedConfig:
         )
 
 
-def load(paths: Sequence[Path]) -> MergedConfig:
+def load(
+    paths: Sequence[Path],
+    *,
+    interpolate: bool = False,
+    env: Mapping[str, str] | None = None,
+    strict: bool = True,
+) -> MergedConfig:
     """Read every TOML file, keeping the order it was given in.
 
     The first file has the highest precedence: a key that several files set keeps the
     value of the first one, and every later definition is reported as overridden.
     `load([a, b])` and `load([b, a])` therefore return different winners.
+
+    With `interpolate=True`, the `${VAR}` placeholders of the string values are
+    replaced by the value of the variable `VAR`, `${VAR:-default}` falls back to
+    `default` when the variable is unset or empty, and `$${VAR}` is the literal
+    `${VAR}`. The values come from `env`, or from the process environment when `env`
+    is not given. With `strict`, a variable that is unset and has no default is an
+    error that names the variable and the file; without it, the placeholder is left
+    in place. Values are returned verbatim when `interpolate` is off.
     """
+    values = None
+    if interpolate:
+        values = dict(os.environ if env is None else env)
     try:
-        native_files = _native.load(list(paths))
+        native_files = _native.load(list(paths), interpolate, values, strict)
     except _native.NativeError as exc:
         raise HierarchyError(str(exc)) from exc
     return MergedConfig(files=tuple(ConfigFile(path=path, data=data) for path, data in native_files))

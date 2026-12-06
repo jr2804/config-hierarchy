@@ -136,6 +136,28 @@ is read, so a YAML file reports the format instead of a TOML parse error:
 /path/c.yaml: unsupported config format '.yaml'; only TOML is supported
 ```
 
+### Environment variables
+
+A string value may reference an environment variable:
+
+```toml
+[credentials]
+password = "${MY_SECRET}"
+```
+
+```python
+merged = load(paths, interpolate=True)
+```
+
+`${VAR}` is replaced by the value of `VAR`, `${VAR:-default}` falls back to
+`default` when the variable is unset or empty, and `$${VAR}` is the literal
+`${VAR}`. Only string values are interpolated, and the interpolation happens
+before the merge, so the provenance report shows the interpolated value. With
+`strict`, which is the default once the interpolation is on, a variable that is
+unset and has no default is an error that names the variable and the file;
+`strict=False` leaves the placeholder in place. Without `interpolate=True` the
+values are returned verbatim.
+
 ### Relative paths
 
 A relative path in a config file is resolved against the directory of the file

@@ -34,6 +34,13 @@ pub enum Error {
         /// The extension that was found, including the dot.
         extension: String,
     },
+    /// A placeholder refers to a variable that is not set.
+    UnresolvedVariable {
+        /// File that used the variable.
+        path: PathBuf,
+        /// Name of the variable.
+        name: String,
+    },
     /// A section expected to be a table has another type.
     SectionNotTable {
         /// File containing the section.
@@ -72,6 +79,9 @@ impl fmt::Display for Error {
                     "{}: unsupported config format '{extension}'; only TOML is supported",
                     path.display()
                 )
+            }
+            Self::UnresolvedVariable { path, name } => {
+                write!(f, "{}: {name} is not set", path.display())
             }
             Self::SectionNotTable { path, key } => {
                 write!(f, "{}: [{key}] must be a table", path.display())

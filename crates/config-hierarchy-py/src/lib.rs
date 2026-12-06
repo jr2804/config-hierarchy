@@ -6,7 +6,7 @@
 
 #![allow(clippy::needless_pass_by_value, clippy::used_underscore_items)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use config_hierarchy::{
@@ -205,8 +205,24 @@ fn expand(entry: String, dropins: String, entries: Vec<PathBuf>) -> PyResult<Vec
 }
 
 #[pyfunction]
-fn load(py: Python<'_>, paths: Vec<PathBuf>) -> PyResult<Vec<(PathBuf, Py<PyDict>)>> {
-    let merged = load_core(&paths).map_err(native_error)?;
+#[pyo3(signature = (paths, interpolate=false, env=None, strict=true))]
+fn load(
+    py: Python<'_>,
+    paths: Vec<PathBuf>,
+    interpolate: bool,
+    env: Option<HashMap<String, String>>,
+    strict: bool,
+) -> PyResult<Vec<(PathBuf, Py<PyDict>)>> {
+    let mut merged = load_core(&paths).map_err(native_error)?;
+    if interpolate {
+        let values = env.unwrap_or_default();
+        config_hierarchy::interpolate_with(
+            &mut merged.files,
+            &|name| values.get(name).cloned(),
+            strict,
+        )
+        .map_err(native_error)?;
+    }
     merged
         .files
         .into_iter()

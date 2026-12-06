@@ -32,7 +32,12 @@ def locations(
     home: StrPath,
 ) -> list[tuple[Path, str, bool, bool]]: ...
 def expand(entry: str, dropins: str, entries: Sequence[StrPath]) -> list[Path]: ...
-def load(paths: Sequence[StrPath]) -> list[tuple[Path, dict[str, Any]]]: ...
+def load(
+    paths: Sequence[StrPath],
+    interpolate: bool = ...,
+    env: Mapping[str, str] | None = ...,
+    strict: bool = ...,
+) -> list[tuple[Path, dict[str, Any]]]: ...
 def tables(
     files: Sequence[tuple[StrPath, Mapping[str, Any]]],
     key: str,

@@ -527,6 +527,143 @@ fn unsupported_extension(path: &Path) -> Option<String> {
     Some(format!(".{extension}"))
 }
 
+/// Interpolate the `${VAR}` placeholders of every string value.
+///
+/// Only string values are interpolated; a number, a boolean or a datetime is
+/// left alone. `${VAR}` is replaced by the value of `VAR`, `${VAR:-default}`
+/// by the value of `VAR` or by `default` when the variable is unset or empty,
+/// and `$${VAR}` is the literal `${VAR}`.
+///
+/// With `strict`, a variable that is unset and has no default is an error that
+/// names the variable and the file. Without it, the placeholder is left in
+/// place.
+///
+/// # Errors
+///
+/// Returns [`Error::UnresolvedVariable`] with the failing path.
+pub fn interpolate_with(
+    files: &mut [ConfigFile<toml::Table>],
+    resolve: &dyn Fn(&str) -> Option<String>,
+    strict: bool,
+) -> Result<(), Error> {
+    for file in files {
+        let path = file.path.clone();
+        for (_, value) in &mut file.data {
+            interpolate_value(value, &path, resolve, strict)?;
+        }
+    }
+    Ok(())
+}
+
+/// Interpolate the `${VAR}` placeholders of every string value, using the
+/// process environment.
+///
+/// # Errors
+///
+/// Returns [`Error::UnresolvedVariable`] with the failing path.
+pub fn interpolate(files: &mut [ConfigFile<toml::Table>], strict: bool) -> Result<(), Error> {
+    let resolve = |name: &str| std::env::var(name).ok();
+    interpolate_with(files, &resolve, strict)
+}
+
+/// Interpolate one value and everything below it.
+fn interpolate_value(
+    value: &mut toml::Value,
+    path: &Path,
+    resolve: &dyn Fn(&str) -> Option<String>,
+    strict: bool,
+) -> Result<(), Error> {
+    match value {
+        toml::Value::String(text) => {
+            *text = expand(text, path, resolve, strict)?;
+        }
+        toml::Value::Array(items) => {
+            for item in items {
+                interpolate_value(item, path, resolve, strict)?;
+            }
+        }
+        toml::Value::Table(table) => {
+            for (_, item) in table.iter_mut() {
+                interpolate_value(item, path, resolve, strict)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Expand the `${VAR}` placeholders of a string.
+fn expand(
+    text: &str,
+    path: &Path,
+    resolve: &dyn Fn(&str) -> Option<String>,
+    strict: bool,
+) -> Result<String, Error> {
+    let bytes = text.as_bytes();
+    let mut expanded = String::with_capacity(text.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let character = text[index..]
+            .chars()
+            .next()
+            .expect("a non-empty slice starts with a character");
+        if bytes[index] == b'$' && bytes.get(index + 1) == Some(&b'$') {
+            expanded.push('$');
+            index += 2;
+        } else if bytes[index] == b'$' && bytes.get(index + 1) == Some(&b'{') {
+            let body = index + 2;
+            let Some(offset) = text[body..].find('}') else {
+                expanded.push_str(&text[index..]);
+                return Ok(expanded);
+            };
+            let inner = &text[body..body + offset];
+            index = body + offset + 1;
+            if let Some(value) = placeholder(inner, path, resolve, strict)? {
+                expanded.push_str(&value);
+            } else {
+                expanded.push_str("${");
+                expanded.push_str(inner);
+                expanded.push('}');
+            }
+        } else {
+            expanded.push(character);
+            index += character.len_utf8();
+        }
+    }
+    Ok(expanded)
+}
+
+/// The value of a `${...}` placeholder, when it has one.
+fn placeholder(
+    inner: &str,
+    path: &Path,
+    resolve: &dyn Fn(&str) -> Option<String>,
+    strict: bool,
+) -> Result<Option<String>, Error> {
+    let (name, default) = match inner.split_once(":-") {
+        Some((name, default)) => (name, Some(default)),
+        None => (inner, None),
+    };
+    if name.is_empty() {
+        return Ok(None);
+    }
+    match resolve(name) {
+        Some(value) if value.is_empty() => match default {
+            Some(default) => Ok(Some(default.to_owned())),
+            None => Ok(Some(value)),
+        },
+        Some(value) => Ok(Some(value)),
+        None => match default {
+            Some(default) => Ok(Some(default.to_owned())),
+            None if strict => Err(Error::UnresolvedVariable {
+                path: path.to_path_buf(),
+                name: name.to_owned(),
+            }),
+            None => Ok(None),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::assert_is_empty)]
@@ -761,6 +898,118 @@ mod tests {
         assert!(!resolved[0].resolved);
         assert_eq!(resolved[0].value, PathBuf::from(".cache"));
         assert_eq!(resolved[0].path, Some(PathBuf::from("config.toml")));
+    }
+
+    #[test]
+    fn interpolates_string_values() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = write(
+            &temp.path().join("a.toml"),
+            "[tools]\nnode = '${NODE}'\nport = 8080\nwhen = true\n",
+        );
+        let mut merged = load(&[path]).expect("load");
+        interpolate_with(
+            &mut merged.files,
+            &|name| (name == "NODE").then(|| "25".to_owned()),
+            true,
+        )
+        .expect("interpolate");
+        let table = &merged.files[0].data;
+        assert_eq!(table["tools"]["node"].as_str(), Some("25"));
+        assert_eq!(table["tools"]["port"].as_integer(), Some(8080));
+        assert_eq!(table["tools"]["when"].as_bool(), Some(true));
+    }
+
+    #[test]
+    fn interpolates_defaults_escapes_and_nested_values() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = write(
+            &temp.path().join("a.toml"),
+            "[a]\nx = '${SET}'\ny = '${UNSET:-fallback}'\nz = '$${LITERAL}'\nw = 'prefix ${SET} suffix'\n",
+        );
+        let mut merged = load(&[path]).expect("load");
+        interpolate_with(
+            &mut merged.files,
+            &|name| (name == "SET").then(|| "value".to_owned()),
+            true,
+        )
+        .expect("interpolate");
+        let table = &merged.files[0].data;
+        assert_eq!(table["a"]["x"].as_str(), Some("value"));
+        assert_eq!(table["a"]["y"].as_str(), Some("fallback"));
+        assert_eq!(table["a"]["z"].as_str(), Some("${LITERAL}"));
+        assert_eq!(table["a"]["w"].as_str(), Some("prefix value suffix"));
+    }
+
+    #[test]
+    fn reports_an_unset_variable() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = write(&temp.path().join("a.toml"), "x = '${MISSING}'\n");
+        let mut merged = load(std::slice::from_ref(&path)).expect("load");
+        let error = interpolate_with(&mut merged.files, &|_| None, true).expect_err("strict");
+        assert!(error.to_string().contains("MISSING is not set"));
+        assert!(error.to_string().contains(&path.display().to_string()));
+
+        let mut lenient = load(&[path]).expect("load");
+        interpolate_with(&mut lenient.files, &|_| None, false).expect("lenient");
+        assert_eq!(lenient.files[0].data["x"].as_str(), Some("${MISSING}"));
+    }
+
+    #[test]
+    fn interpolates_arrays_and_nested_tables() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = write(
+            &temp.path().join("a.toml"),
+            "items = ['${SET}', 'plain']\n\n[deep.nest]\nkey = '${SET}'\n",
+        );
+        let mut merged = load(&[path]).expect("load");
+        interpolate_with(
+            &mut merged.files,
+            &|name| (name == "SET").then(|| "value".to_owned()),
+            true,
+        )
+        .expect("interpolate");
+        let table = &merged.files[0].data;
+        assert_eq!(table["items"][0].as_str(), Some("value"));
+        assert_eq!(table["items"][1].as_str(), Some("plain"));
+        assert_eq!(table["deep"]["nest"]["key"].as_str(), Some("value"));
+    }
+
+    #[test]
+    fn reads_the_process_environment() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = write(
+            &temp.path().join("a.toml"),
+            "x = '${CONFIG_HIERARCHY_UNSET_VARIABLE_42}'\n",
+        );
+        let mut merged = load(&[path]).expect("load");
+        let error = interpolate(&mut merged.files, true).expect_err("strict");
+        assert!(
+            error
+                .to_string()
+                .contains("CONFIG_HIERARCHY_UNSET_VARIABLE_42")
+        );
+    }
+
+    #[test]
+    fn interpolates_unusual_placeholders() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = write(
+            &temp.path().join("a.toml"),
+            "a = '${UNCLOSED'\nb = '${:-default}'\nc = '${EMPTY}'\nd = '${EMPTY:-fallback}'\n",
+        );
+        let mut merged = load(&[path]).expect("load");
+        interpolate_with(
+            &mut merged.files,
+            &|name| (name == "EMPTY").then(String::new),
+            true,
+        )
+        .expect("interpolate");
+        let table = &merged.files[0].data;
+        assert_eq!(table["a"].as_str(), Some("${UNCLOSED"));
+        assert_eq!(table["b"].as_str(), Some("${:-default}"));
+        assert_eq!(table["c"].as_str(), Some(""));
+        assert_eq!(table["d"].as_str(), Some("fallback"));
     }
 
     #[test]

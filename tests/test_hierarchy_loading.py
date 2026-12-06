@@ -67,6 +67,34 @@ def test_resolve_path_report_keeps_the_provenance(tmp_path: Path) -> None:
     assert report[0].path == project
 
 
+def test_interpolates_string_values(tmp_path: Path) -> None:
+    path = write(tmp_path / "a.toml", "[tools]\nnode = '${NODE}'\nport = 8080\n")
+    merged = load([path], interpolate=True, env={"NODE": "25"})
+    assert merged.files[0].data["tools"]["node"] == "25"
+    assert merged.files[0].data["tools"]["port"] == 8080
+
+
+def test_interpolation_defaults_and_escapes(tmp_path: Path) -> None:
+    path = write(tmp_path / "a.toml", "x = '${UNSET:-fallback}'\ny = '$${LITERAL}'\n")
+    merged = load([path], interpolate=True, env={})
+    assert merged.files[0].data["x"] == "fallback"
+    assert merged.files[0].data["y"] == "${LITERAL}"
+
+
+def test_interpolation_is_strict_by_default(tmp_path: Path) -> None:
+    path = write(tmp_path / "a.toml", "x = '${MISSING}'\n")
+    with pytest.raises(HierarchyError, match="MISSING is not set"):
+        load([path], interpolate=True, env={})
+    lenient = load([path], interpolate=True, env={}, strict=False)
+    assert lenient.files[0].data["x"] == "${MISSING}"
+
+
+def test_values_are_verbatim_without_interpolation(tmp_path: Path) -> None:
+    path = write(tmp_path / "a.toml", "x = '${NODE}'\n")
+    merged = load([path], env={"NODE": "25"})
+    assert merged.files[0].data["x"] == "${NODE}"
+
+
 def test_tables_merge_in_order(tmp_path: Path) -> None:
     first = write(tmp_path / "a.toml", "[groups.x]\nsources = ['one']\n")
     second = write(tmp_path / "b.toml", "[groups.y]\nsources = ['two']\n")

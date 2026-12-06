@@ -119,6 +119,8 @@ for setting in overlay.settings:
   precedence, so a key that several files set keeps the value of the first one and
   every later definition is reported as overridden. Only TOML is supported: a file
   with another extension is rejected with the format in the message.
+- `load(paths, interpolate=True)` replaces the `${VAR}` placeholders of the string
+  values with the value of the environment variable.
 - `MergedConfig.tables()` merges named tables and reports duplicates with both
   origins instead of silently overriding them.
 - `MergedConfig.single()` returns the highest-precedence table plus every
