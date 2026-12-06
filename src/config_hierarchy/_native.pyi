@@ -62,3 +62,15 @@ def resolve_paths(
     settings: Sequence[tuple[str, Any, Path]],
     keys: Sequence[str],
 ) -> list[tuple[str, str, str | None, bool]]: ...
+def writable_location(
+    project_dir: StrPath,
+    user_dir: StrPath,
+    system_dir: StrPath | None,
+    project_files: Sequence[str],
+    entry: str,
+    dropins: str,
+    search_parents: bool,
+    cwd: StrPath,
+    home: StrPath,
+    scope: str,
+) -> Path | None: ...

@@ -78,6 +78,7 @@ def doctor(
         "search_parents": hierarchy.search_parents,
         "files": [location_report(location) for location in locations],
         "settings": [setting_report(setting) for setting in overlay.settings],
+        "writable": writable_report(hierarchy, cwd_path, home_path),
         "problems": problems,
     }
     if json_output:
@@ -108,6 +109,15 @@ def setting_report(setting: Setting) -> dict[str, Any]:
     }
 
 
+def writable_report(hierarchy: Hierarchy, cwd: Path, home: Path) -> dict[str, str | None]:
+    """The file a write belongs in, per scope."""
+    report: dict[str, str | None] = {}
+    for scope in ("project", "user", "system"):
+        path = hierarchy.writable_location(scope, cwd=cwd, home=home)
+        report[scope] = str(path) if path is not None else None
+    return report
+
+
 def print_text(report: dict[str, Any]) -> None:
     """Print the report for humans."""
     print(f"config-hierarchy doctor: {report['name']}")
@@ -116,6 +126,10 @@ def print_text(report: dict[str, Any]) -> None:
     print(f"  user dir:   {report['user_dir']}")
     print(f"  system dir: {report['system_dir']}")
     print(f"  parents:    {'yes' if report['search_parents'] else 'no'}")
+    print()
+    print("write targets:")
+    for scope, path in report["writable"].items():
+        print(f"  {scope}: {path or '(none)'}")
     found = [entry for entry in report["files"] if entry["exists"]]
     missing = [entry for entry in report["files"] if not entry["exists"]]
     print()

@@ -158,6 +158,21 @@ unset and has no default is an error that names the variable and the file;
 `strict=False` leaves the placeholder in place. Without `interpolate=True` the
 values are returned verbatim.
 
+### Writing
+
+The library is read-only, but it names the file a write belongs in, so a consumer
+never has to guess the path:
+
+```python
+hierarchy = Hierarchy.for_app("myapp")
+target = hierarchy.writable_location("user")   # ~/.config/myapp/config.toml
+```
+
+The target is the shared entry file of the scope — never a local variant and never a
+drop-in fragment — and it comes from the same ranking the reader uses. It is `None`
+when the scope is not part of the layout. The doctor report lists the target of every
+scope.
+
 ### Relative paths
 
 A relative path in a config file is resolved against the directory of the file

@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use config_hierarchy::{
-    ConfigFile, Hierarchy, MergedConfig, Setting, TableAccess, expand as expand_core,
+    ConfigFile, Hierarchy, MergedConfig, Scope, Setting, TableAccess, expand as expand_core,
     load as load_core, resolve_paths_with as resolve_paths_core,
 };
 use pyo3::create_exception;
@@ -177,6 +177,39 @@ fn locations(
         )
     })
     .collect()
+}
+
+#[pyfunction]
+#[pyo3(signature = (project_dir, user_dir, system_dir, project_files, entry, dropins, search_parents, cwd, home, scope))]
+#[allow(clippy::too_many_arguments)]
+fn writable_location(
+    project_dir: PathBuf,
+    user_dir: PathBuf,
+    system_dir: Option<PathBuf>,
+    project_files: Vec<String>,
+    entry: String,
+    dropins: String,
+    search_parents: bool,
+    cwd: PathBuf,
+    home: PathBuf,
+    scope: &str,
+) -> Option<PathBuf> {
+    let scope = match scope {
+        "project" => Scope::Project,
+        "user" => Scope::User,
+        "system" => Scope::System,
+        _ => return None,
+    };
+    hierarchy(
+        project_dir,
+        user_dir,
+        system_dir,
+        project_files,
+        entry,
+        dropins,
+        search_parents,
+    )
+    .writable_location(scope, &cwd, &home)
 }
 
 fn hierarchy(
@@ -412,5 +445,6 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(single, module)?)?;
     module.add_function(wrap_pyfunction!(overlay, module)?)?;
     module.add_function(wrap_pyfunction!(resolve_paths, module)?)?;
+    module.add_function(wrap_pyfunction!(writable_location, module)?)?;
     Ok(())
 }

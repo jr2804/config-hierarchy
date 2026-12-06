@@ -263,6 +263,20 @@ impl Hierarchy {
     pub fn expand(&self, entries: &[PathBuf]) -> Result<Vec<PathBuf>, Error> {
         expand(&self.entry, &self.dropins, entries)
     }
+
+    /// The shared entry file of a scope: the file a write belongs in.
+    ///
+    /// The target is never a local variant and never a drop-in fragment. It is
+    /// [`None`] when the scope is not part of the layout.
+    #[must_use]
+    pub fn writable_location(&self, scope: Scope, cwd: &Path, home: &Path) -> Option<PathBuf> {
+        let directory = match scope {
+            Scope::Project => cwd.join(&self.project_dir),
+            Scope::User => home.join(&self.user_dir),
+            Scope::System => self.system_dir.clone()?,
+        };
+        Some(directory.join(&self.entry))
+    }
 }
 
 /// Expand explicit files or directories, keeping their order.
@@ -775,6 +789,37 @@ mod tests {
             locations
                 .iter()
                 .all(|location| location.scope == Scope::Project)
+        );
+    }
+
+    #[test]
+    fn names_the_file_a_write_belongs_in() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cwd = temp.path().join("project");
+        let home = temp.path().join("home");
+        let system = temp.path().join("etc/demo");
+        let hierarchy = layout().with_system_dir(&system);
+        assert_eq!(
+            hierarchy.writable_location(Scope::Project, &cwd, &home),
+            Some(cwd.join(".config/demo/config.toml"))
+        );
+        assert_eq!(
+            hierarchy.writable_location(Scope::User, &cwd, &home),
+            Some(home.join(".config/demo/config.toml"))
+        );
+        assert_eq!(
+            hierarchy.writable_location(Scope::System, &cwd, &home),
+            Some(system.join("config.toml"))
+        );
+        assert_eq!(layout().writable_location(Scope::System, &cwd, &home), None);
+
+        let custom = Hierarchy {
+            entry: "main.toml".to_owned(),
+            ..layout()
+        };
+        assert_eq!(
+            custom.writable_location(Scope::User, &cwd, &home),
+            Some(home.join(".config/demo/main.toml"))
         );
     }
 

@@ -115,6 +115,8 @@ for setting in overlay.settings:
   `scope`/`local`/`dropin` flags; the doctor CLI uses it.
 - `Hierarchy.expand()` expands explicit files or directories (`config.toml`, its
   local variants, sibling `*.toml`, then `conf.d/*.toml`).
+- `Hierarchy.writable_location(scope)` names the file a write belongs in, so the
+  write target and the read precedence cannot drift apart.
 - `load(paths)` reads the files in the given order; the first file has the highest
   precedence, so a key that several files set keeps the value of the first one and
   every later definition is reported as overridden. Only TOML is supported: a file

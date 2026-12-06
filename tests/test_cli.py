@@ -78,6 +78,11 @@ def test_doctor_json_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
         }
     ]
     assert report["problems"] == []
+    assert report["writable"] == {
+        "project": str(tmp_path / "project" / ".config" / "demo" / "config.toml"),
+        "user": str(tmp_path / "home" / ".config" / "demo" / "config.toml"),
+        "system": str(tmp_path / "etc" / "demo" / "config.toml"),
+    }
 
 
 def test_doctor_project_file_adds_to_the_default_project_files(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

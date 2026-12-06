@@ -90,6 +90,17 @@ def test_for_app_defaults() -> None:
     assert Hierarchy.for_app("myapp", system_root=Path("/opt"), project_files=()).project_files == ()
 
 
+def test_names_the_file_a_write_belongs_in(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    home = tmp_path / "home"
+    hierarchy = layout(tmp_path / "etc" / "demo")
+    assert hierarchy.writable_location("project", cwd=cwd, home=home) == cwd / ".config" / "demo" / "config.toml"
+    assert hierarchy.writable_location("user", cwd=cwd, home=home) == home / ".config" / "demo" / "config.toml"
+    assert hierarchy.writable_location("system", cwd=cwd, home=home) == tmp_path / "etc" / "demo" / "config.toml"
+    assert hierarchy.writable_location("unknown", cwd=cwd, home=home) is None
+    assert layout().writable_location("system", cwd=cwd, home=home) is None
+
+
 def test_for_app_honors_xdg_config_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     xdg = tmp_path / "xdg"
     home = tmp_path / "home"

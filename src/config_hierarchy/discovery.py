@@ -59,6 +59,15 @@ class Hierarchy:
         except _native.NativeError as exc:
             raise HierarchyError(str(exc)) from exc
 
+    def writable_location(self, scope: str, *, cwd: Path | None = None, home: Path | None = None) -> Path | None:
+        """The shared entry file of a scope: the file a write belongs in.
+
+        The target is never a local variant and never a drop-in fragment. It is
+        `None` when the scope is not part of the layout, and `None` for an
+        unknown scope.
+        """
+        return _native.writable_location(*self._arguments(cwd, home), scope)
+
     @classmethod
     def for_app(
         cls,
