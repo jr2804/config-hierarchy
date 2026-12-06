@@ -29,7 +29,9 @@ class Hierarchy:
     the working directory and take precedence over everything else.
 
     Every shared file `name.toml` also has local variants that outrank it:
-    `.name.local.toml`, `name.local.toml`, and the hidden `.name.toml`.
+    `.name.local.toml`, `name.local.toml`, and the hidden `.name.toml`. Every
+    configured file keeps its own group, so the variants of the first project
+    file rank above the shared file of the second one.
     """
 
     project_dir: Path

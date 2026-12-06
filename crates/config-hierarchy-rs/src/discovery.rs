@@ -4,8 +4,10 @@
 //! directory, then the per-user directory, then the system directory. Within
 //! one directory a hidden or `.local` variant outranks its shared file, and in
 //! a drop-in directory the alphabetically last fragment outranks earlier ones.
-//! With `search_parents`, project candidates are collected from the working
-//! directory up to the filesystem root, closest first.
+//! Every project file keeps its own group, so the variants of the first file
+//! rank above the shared file of the second one. With `search_parents`,
+//! project candidates are collected from the working directory up to the
+//! filesystem root, closest first.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -273,19 +275,21 @@ fn local_base(stem: &str) -> Option<&str> {
     Some(base)
 }
 
-/// Named files in one directory: every local variant first, then the shared
-/// names in the order they were given.
+/// Named files in one directory: each name with its local variants, closest
+/// first.
+///
+/// Every name keeps its own group, so a local variant outranks the shared
+/// file it belongs to without outranking the shared file of another name that
+/// was given a higher position.
 fn named_locations(directory: &Path, names: &[String], scope: Scope) -> Vec<Location> {
-    let mut locals = Vec::new();
-    let mut shared = Vec::new();
+    let mut locations = Vec::new();
     for name in names {
         for variant in local_variants(name) {
-            locals.push(location(directory.join(variant), scope, true, false));
+            locations.push(location(directory.join(variant), scope, true, false));
         }
-        shared.push(location(directory.join(name), scope, false, false));
+        locations.push(location(directory.join(name), scope, false, false));
     }
-    locals.extend(shared);
-    locals
+    locations
 }
 
 /// The entry file with its local variants, then the drop-in fragments.
@@ -711,6 +715,33 @@ mod tests {
             locations
                 .iter()
                 .all(|location| location.scope == Scope::Project)
+        );
+    }
+
+    #[test]
+    fn groups_the_variants_of_every_project_file() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let cwd = temp.path().join("project");
+        let home = temp.path().join("home");
+        let hierarchy = Hierarchy::new(".config/demo", ".config/demo")
+            .with_project_files(["extra.toml", "myapp.toml"]);
+        let locations = hierarchy.locations_in(&cwd, &home);
+        let paths: Vec<PathBuf> = locations
+            .iter()
+            .map(|location| location.path.clone())
+            .collect();
+        assert_eq!(
+            paths[..8].to_vec(),
+            vec![
+                cwd.join(".extra.local.toml"),
+                cwd.join("extra.local.toml"),
+                cwd.join(".extra.toml"),
+                cwd.join("extra.toml"),
+                cwd.join(".myapp.local.toml"),
+                cwd.join("myapp.local.toml"),
+                cwd.join(".myapp.toml"),
+                cwd.join("myapp.toml"),
+            ]
         );
     }
 

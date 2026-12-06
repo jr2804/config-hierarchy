@@ -90,6 +90,25 @@ def test_for_app_defaults() -> None:
     assert Hierarchy.for_app("myapp", system_root=Path("/opt"), project_files=()).project_files == ()
 
 
+def test_project_file_variants_keep_their_own_group(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    home = tmp_path / "home"
+    for name in ("extra.toml", "myapp.toml", ".extra.toml", ".myapp.toml"):
+        write(cwd / name)
+    hierarchy = Hierarchy(
+        project_dir=Path(".config") / "demo",
+        user_dir=Path(".config") / "demo",
+        project_files=("extra.toml", "myapp.toml"),
+    )
+    found = [location.path for location in hierarchy.locations(cwd=cwd, home=home) if location.path.is_file()]
+    assert found == [
+        cwd / ".extra.toml",
+        cwd / "extra.toml",
+        cwd / ".myapp.toml",
+        cwd / "myapp.toml",
+    ]
+
+
 def test_for_app_searches_parent_directories(tmp_path: Path) -> None:
     cwd = tmp_path / "repo" / "nested"
     home = tmp_path / "home"
