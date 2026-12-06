@@ -73,6 +73,7 @@ def doctor(
         "name": name,
         "cwd": str(cwd_path),
         "home": str(home_path),
+        "user_dir": str(home_path / hierarchy.user_dir),
         "system_dir": str(hierarchy.system_dir) if hierarchy.system_dir is not None else None,
         "search_parents": hierarchy.search_parents,
         "files": [location_report(location) for location in locations],
@@ -112,6 +113,7 @@ def print_text(report: dict[str, Any]) -> None:
     print(f"config-hierarchy doctor: {report['name']}")
     print(f"  cwd:        {report['cwd']}")
     print(f"  home:       {report['home']}")
+    print(f"  user dir:   {report['user_dir']}")
     print(f"  system dir: {report['system_dir']}")
     print(f"  parents:    {'yes' if report['search_parents'] else 'no'}")
     found = [entry for entry in report["files"] if entry["exists"]]

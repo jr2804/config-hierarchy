@@ -50,6 +50,10 @@ the project files are checked, then the project directory; the same pair is chec
 in each parent up to the filesystem root. The user directory follows, then the system
 directory. A closer project directory wins over a farther one.
 
+The user scope follows `XDG_CONFIG_HOME` when the variable names an absolute path:
+the user config is read from `<XDG_CONFIG_HOME>/<name>/` instead of
+`~/.config/<name>/`.
+
 Inside one directory, a local variant outranks the shared file it belongs to:
 
 ```text

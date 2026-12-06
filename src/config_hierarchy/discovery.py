@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -66,6 +67,8 @@ class Hierarchy:
         system_root: Path | None = Path("/etc"),
         project_files: tuple[str, ...] | None = None,
         search_parents: bool = True,
+        xdg_config_home: Path | None = None,
+        use_xdg: bool = True,
     ) -> Hierarchy:
         """The default layout for an application called `name`.
 
@@ -75,14 +78,31 @@ class Hierarchy:
 
         `system_root=None` drops the machine-wide scope, and `search_parents=False`
         limits project discovery to the working directory.
+
+        The user scope honours `XDG_CONFIG_HOME`: when it names an absolute path, the
+        user config lives in `<XDG_CONFIG_HOME>/<name>/` instead of `~/.config/<name>/`.
+        `xdg_config_home` forces that path, and `use_xdg=False` ignores the variable.
         """
         return cls(
             project_dir=Path(".config") / name,
-            user_dir=Path(".config") / name,
+            user_dir=cls._user_dir(name, xdg_config_home, use_xdg),
             project_files=(f"{name}.toml",) if project_files is None else project_files,
             system_dir=None if system_root is None else system_root / name,
             search_parents=search_parents,
         )
+
+    @staticmethod
+    def _user_dir(name: str, xdg_config_home: Path | None, use_xdg: bool) -> Path:
+        """The user scope directory, honouring the XDG config home."""
+        if not use_xdg:
+            return Path(".config") / name
+        root = xdg_config_home
+        if root is None:
+            value = os.environ.get("XDG_CONFIG_HOME", "")
+            if value:
+                candidate = Path(value)
+                root = candidate if candidate.is_absolute() else None
+        return Path(".config") / name if root is None else root / name
 
     def _arguments(self, cwd: Path | None, home: Path | None) -> tuple[Path, Path, Path | None, list[str], str, str, bool, Path, Path]:
         return (

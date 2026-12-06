@@ -90,6 +90,26 @@ def test_for_app_defaults() -> None:
     assert Hierarchy.for_app("myapp", system_root=Path("/opt"), project_files=()).project_files == ()
 
 
+def test_for_app_honors_xdg_config_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    xdg = tmp_path / "xdg"
+    home = tmp_path / "home"
+    config = write(xdg / "demo" / "config.toml")
+    write(home / ".config" / "demo" / "config.toml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+
+    hierarchy = Hierarchy.for_app("demo")
+    assert hierarchy.user_dir == xdg / "demo"
+    assert hierarchy.discover(cwd=tmp_path / "project", home=home) == [config]
+
+    assert Hierarchy.for_app("demo", xdg_config_home=xdg).user_dir == xdg / "demo"
+    assert Hierarchy.for_app("demo", use_xdg=False).user_dir == Path(".config") / "demo"
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", "")
+    assert Hierarchy.for_app("demo").user_dir == Path(".config") / "demo"
+    monkeypatch.setenv("XDG_CONFIG_HOME", "relative/path")
+    assert Hierarchy.for_app("demo").user_dir == Path(".config") / "demo"
+
+
 def test_for_app_can_drop_parent_search_and_system_scope(tmp_path: Path) -> None:
     cwd = tmp_path / "repo" / "nested"
     home = tmp_path / "home"

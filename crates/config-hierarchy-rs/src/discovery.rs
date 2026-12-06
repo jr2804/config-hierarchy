@@ -61,6 +61,10 @@ pub struct Hierarchy {
     /// Directory under the working directory that holds `entry` and `dropins`.
     pub project_dir: PathBuf,
     /// Directory under the home directory that holds `entry` and `dropins`.
+    ///
+    /// A relative directory is resolved against the home directory; an
+    /// absolute one is used as it is, which is how the XDG config home
+    /// reaches the user scope.
     pub user_dir: PathBuf,
     /// Machine-wide directory that holds `entry` and `dropins`.
     pub system_dir: Option<PathBuf>,
@@ -95,24 +99,52 @@ impl Hierarchy {
     /// config lives in `/etc/<name>/`; the project also has a `<name>.toml`
     /// file. Parent directories are searched.
     ///
+    /// The user scope honours `XDG_CONFIG_HOME`: when it names an absolute
+    /// path, the user config lives in `<XDG_CONFIG_HOME>/<name>/` instead of
+    /// `~/.config/<name>/`.
+    ///
     /// [`Self::with_parent_search`] stops the parent search and
     /// [`Self::without_system_dir`] drops the machine-wide scope.
     #[must_use]
     pub fn for_app(name: &str) -> Self {
-        Self::for_app_in(name, "/etc")
+        Self::for_app_with_xdg(name, xdg_config_home())
+    }
+
+    /// The default layout for `name` with an explicit XDG config home.
+    ///
+    /// `xdg` of [`None`] keeps the user config in `~/.config/<name>/`.
+    #[must_use]
+    pub fn for_app_with_xdg(name: &str, xdg: Option<PathBuf>) -> Self {
+        Self::for_app_in_with_xdg(name, "/etc", xdg)
     }
 
     /// The default layout for `name` with a custom machine-wide root.
+    ///
+    /// The user scope honours `XDG_CONFIG_HOME` as well.
     #[must_use]
     pub fn for_app_in(name: &str, system_root: impl Into<PathBuf>) -> Self {
+        Self::for_app_in_with_xdg(name, system_root, xdg_config_home())
+    }
+
+    /// The default layout for `name` with a custom machine-wide root and an
+    /// explicit XDG config home.
+    ///
+    /// `xdg` of [`None`] keeps the user config in `~/.config/<name>/`.
+    #[must_use]
+    pub fn for_app_in_with_xdg(
+        name: &str,
+        system_root: impl Into<PathBuf>,
+        xdg: Option<PathBuf>,
+    ) -> Self {
         let system_root: PathBuf = system_root.into();
-        Self::new(
-            PathBuf::from(".config").join(name),
-            PathBuf::from(".config").join(name),
-        )
-        .with_project_files([format!("{name}.toml")])
-        .with_system_dir(system_root.join(name))
-        .with_parent_search(true)
+        let user_dir = match xdg {
+            Some(root) => root.join(name),
+            None => PathBuf::from(".config").join(name),
+        };
+        Self::new(PathBuf::from(".config").join(name), user_dir)
+            .with_project_files([format!("{name}.toml")])
+            .with_system_dir(system_root.join(name))
+            .with_parent_search(true)
     }
 
     /// Also look for project config in every parent directory.
@@ -518,6 +550,24 @@ fn normalize(path: &Path) -> PathBuf {
     }
 }
 
+/// The XDG config home, when the environment names an absolute path.
+fn xdg_config_home() -> Option<PathBuf> {
+    xdg_config_home_from(std::env::var_os("XDG_CONFIG_HOME"))
+}
+
+/// The XDG config home of an environment value.
+///
+/// An empty or relative value is ignored, as the base directory
+/// specification requires.
+fn xdg_config_home_from(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let value = value?;
+    if value.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(value);
+    path.is_absolute().then_some(path)
+}
+
 fn home_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -752,6 +802,51 @@ mod tests {
                 cwd.join(".myapp.toml"),
                 cwd.join("myapp.toml"),
             ]
+        );
+    }
+
+    #[test]
+    fn honours_the_xdg_config_home() {
+        let xdg = PathBuf::from("/xdg");
+        let hierarchy = Hierarchy::for_app_with_xdg("myapp", Some(xdg.clone()));
+        assert_eq!(hierarchy.user_dir, xdg.join("myapp"));
+        assert_eq!(hierarchy.project_dir, PathBuf::from(".config/myapp"));
+        assert_eq!(hierarchy.system_dir, Some(PathBuf::from("/etc/myapp")));
+        assert!(hierarchy.search_parents);
+
+        let plain = Hierarchy::for_app_with_xdg("myapp", None);
+        assert_eq!(plain.user_dir, PathBuf::from(".config/myapp"));
+
+        let custom = Hierarchy::for_app_in_with_xdg("myapp", "/opt", Some(xdg.clone()));
+        assert_eq!(custom.system_dir, Some(PathBuf::from("/opt/myapp")));
+        assert_eq!(custom.user_dir, xdg.join("myapp"));
+    }
+
+    #[test]
+    fn an_absolute_user_directory_replaces_the_home_directory() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let home = temp.path().join("home");
+        let config = temp.path().join("xdg/demo/config.toml");
+        touch(&config);
+        let hierarchy = Hierarchy::new(".config/demo", temp.path().join("xdg/demo"));
+        assert_eq!(
+            hierarchy.discover_in(&temp.path().join("project"), &home),
+            vec![config]
+        );
+    }
+
+    #[test]
+    fn ignores_an_empty_or_relative_xdg_config_home() {
+        assert_eq!(xdg_config_home_from(None), None);
+        assert_eq!(xdg_config_home_from(Some(std::ffi::OsString::new())), None);
+        assert_eq!(
+            xdg_config_home_from(Some(std::ffi::OsString::from("relative"))),
+            None
+        );
+        let absolute = std::env::temp_dir();
+        assert_eq!(
+            xdg_config_home_from(Some(absolute.clone().into_os_string())),
+            Some(absolute)
         );
     }
 

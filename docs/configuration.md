@@ -26,6 +26,19 @@ returns existing files in that order, so the first file is the highest precedenc
 `system_root` changes the machine-wide root; `Hierarchy.for_app("myapp",
 system_root=Path("/opt"))` reads `/opt/myapp`.
 
+The user scope honours `XDG_CONFIG_HOME`: when it names an absolute path, the user
+config lives in `<XDG_CONFIG_HOME>/<name>/` instead of `~/.config/<name>/`. An empty
+or relative value is ignored. `xdg_config_home` forces that path and
+`use_xdg=False` ignores the variable:
+
+```python
+hierarchy = Hierarchy.for_app("myapp", xdg_config_home=Path("/etc/xdg"))
+```
+
+A user directory that is absolute is used as it is — the home directory is not
+prepended to it. The Rust core spells the same with
+`Hierarchy::for_app_with_xdg("myapp", None)`.
+
 `system_root=None` drops the machine-wide scope, and `search_parents=False` limits
 project discovery to the working directory:
 
