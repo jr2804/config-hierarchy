@@ -47,3 +47,4 @@ rediscover; leave routine history to Git.
 When this file grows too large, archive older entries to `.agents/history/` and leave
 a pointer here. When work lands, consolidate its plan into
 `.agents/history/<YYYY-MM-DD-plan-name>.md` and link it from the decision.
+| 2026-12-08 | `for_app()` also lists `.config/<name>.toml` as a project file | mise reads `.config/mise.toml` beside `mise.toml`; without that position a consumer had to pass `project_files` itself, which is exactly the layout duplication this package exists to remove. The candidate sits below `<name>.toml` and above `.config/<name>/config.toml` | `716eaf7` |
