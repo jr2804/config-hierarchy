@@ -84,10 +84,20 @@ def test_for_app_defaults() -> None:
     hierarchy = Hierarchy.for_app("myapp")
     assert hierarchy.project_dirs == (Path(".config") / "myapp",)
     assert hierarchy.user_dirs == (Path(".config") / "myapp",)
-    assert hierarchy.project_files == ("myapp.toml",)
+    assert hierarchy.project_files == ("myapp.toml", ".config/myapp.toml")
     assert hierarchy.system_dirs == (Path("/etc") / "myapp",)
     assert hierarchy.search_parents is True
     assert Hierarchy.for_app("myapp", system_root=Path("/opt"), project_files=()).project_files == ()
+
+
+def test_for_app_reads_the_dot_config_project_file(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    home = tmp_path / "home"
+    root = write(cwd / "myapp.toml")
+    named = write(cwd / ".config" / "myapp.toml")
+    entry = write(cwd / ".config" / "myapp" / "config.toml")
+    hierarchy = Hierarchy.for_app("myapp", search_parents=False, system_root=None)
+    assert hierarchy.discover(cwd=cwd, home=home) == [root, named, entry]
 
 
 def test_names_the_file_a_write_belongs_in(tmp_path: Path) -> None:

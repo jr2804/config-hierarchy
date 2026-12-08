@@ -84,7 +84,8 @@ class Hierarchy:
         """The default layout for an application called `name`.
 
         Project and user config live in `.config/<name>/`, the machine-wide config in
-        `<system_root>/<name>/`, and the project directory also holds `<name>.toml`.
+        `<system_root>/<name>/`, and the project directory also holds `<name>.toml`
+        and `.config/<name>.toml`.
         Parent directories are searched up to the filesystem root.
 
         `system_root=None` drops the machine-wide scope, and `search_parents=False`
@@ -97,7 +98,7 @@ class Hierarchy:
         return cls(
             project_dirs=(Path(".config") / name,),
             user_dirs=(cls._user_dir(name, xdg_config_home, use_xdg),),
-            project_files=(f"{name}.toml",) if project_files is None else project_files,
+            project_files=(f"{name}.toml", f".config/{name}.toml") if project_files is None else project_files,
             system_dirs=() if system_root is None else (system_root / name,),
             search_parents=search_parents,
         )

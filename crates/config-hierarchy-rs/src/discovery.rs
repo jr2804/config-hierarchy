@@ -108,8 +108,8 @@ impl Hierarchy {
     /// The default layout for an application called `name`.
     ///
     /// Project and user config live in `.config/<name>/`; the machine-wide
-    /// config lives in `/etc/<name>/`; the project also has a `<name>.toml`
-    /// file. Parent directories are searched.
+    /// config lives in `/etc/<name>/`; the project also has `<name>.toml`
+    /// and `.config/<name>.toml` files. Parent directories are searched.
     ///
     /// The user scope honours `XDG_CONFIG_HOME`: when it names an absolute
     /// path, the user config lives in `<XDG_CONFIG_HOME>/<name>/` instead of
@@ -154,7 +154,7 @@ impl Hierarchy {
             None => PathBuf::from(".config").join(name),
         };
         Self::new([PathBuf::from(".config").join(name)], [user_dir])
-            .with_project_files([format!("{name}.toml")])
+            .with_project_files([format!("{name}.toml"), format!(".config/{name}.toml")])
             .with_system_dirs([system_root.join(name)])
             .with_parent_search(true)
     }
@@ -706,7 +706,10 @@ mod tests {
         let hierarchy = Hierarchy::for_app_with_xdg("myapp", None);
         assert_eq!(hierarchy.project_dirs, vec![PathBuf::from(".config/myapp")]);
         assert_eq!(hierarchy.user_dirs, vec![PathBuf::from(".config/myapp")]);
-        assert_eq!(hierarchy.project_files, vec!["myapp.toml"]);
+        assert_eq!(
+            hierarchy.project_files,
+            vec!["myapp.toml", ".config/myapp.toml"]
+        );
         assert_eq!(hierarchy.system_dirs, vec![PathBuf::from("/etc/myapp")]);
         assert!(hierarchy.search_parents);
 

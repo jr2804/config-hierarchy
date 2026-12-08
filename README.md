@@ -40,8 +40,8 @@ cargo add config-hierarchy-rs
 
 | Scope   | Location                                                                 |
 | ------- | ------------------------------------------------------------------------ |
-| Project | `myapp.toml` and `.config/myapp/config.toml` in the working directory     |
-| Project | the same two paths in every parent directory up to the filesystem root    |
+| Project | `myapp.toml`, `.config/myapp.toml`, `.config/myapp/config.toml`           |
+| Project | the same paths in every parent directory up to the filesystem root        |
 | User    | `~/.config/myapp/config.toml`                                             |
 | System  | `/etc/myapp/config.toml`                                                  |
 

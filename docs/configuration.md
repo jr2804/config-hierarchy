@@ -14,7 +14,7 @@ directory. Later layers are closer, and a closer definition wins.
 
 | Scope   | Directory                         | Files                                             |
 | ------- | --------------------------------- | ------------------------------------------------- |
-| Project | working directory and its parents | `myapp.toml`, `.myapp.toml`, local variants       |
+| Project | working directory and its parents | `myapp.toml` (local variants), `.config/myapp.toml` |
 | Project | `.config/myapp/`                  | `config.toml`, local variants, `conf.d/*.toml`    |
 | User    | `~/.config/myapp/`                | `config.toml`, local variants, `conf.d/*.toml`    |
 | System  | `/etc/myapp/`                     | `config.toml`, local variants, `conf.d/*.toml`    |
@@ -22,6 +22,10 @@ directory. Later layers are closer, and a closer definition wins.
 The project scope is checked first, starting at the working directory and walking
 up to the filesystem root. The user scope follows, then the system scope. Discovery
 returns existing files in that order, so the first file is the highest precedence.
+
+`.config/<name>.toml` holds a whole project configuration as one file. It ranks
+below the root `<name>.toml` and above `.config/<name>/config.toml`, the same
+position mise gives `.config/mise.toml`.
 
 `system_root` changes the machine-wide root; `Hierarchy.for_app("myapp",
 system_root=Path("/opt"))` reads `/opt/myapp`.
