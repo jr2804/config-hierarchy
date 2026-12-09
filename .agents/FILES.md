@@ -28,6 +28,7 @@ Kept compact — agents hallucinate less when they know where definitions live.
 | Copier answers         | `.copier-answers.yml`                                           | Template version + answers (regenerated)        |
 | Pre-commit config      | `.pre-commit-config.yaml`                                       | Hook list                                       |
 | Release pipeline       | `.github/workflows/release.yml`                                | `[skip release]` gate, wheel matrix, PyPI trusted publishing |
+| CI workflows           | `.github/workflows/ci.yml` (push/PR), `macos.yml` (nightly)    | `fail-fast: false`, macOS kept off the per-push matrix         |
 
 ## Naming conventions
 
