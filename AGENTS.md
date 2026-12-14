@@ -168,8 +168,10 @@ _Always-injected_ — keep minimal. Everything else → `.agents/` files.
 10. **Docs install with `uv add`.** README and `docs/` never mention `pip`.
 11. **macOS stays off the per-push CI matrix.** The `macos-latest` arm64 pool starves:
     a job is cancelled with `steps: []`, which fails the run for an infrastructure
-    reason. macOS coverage runs nightly in `macos.yml` instead; a failure there is
-    real. Every matrix carries `fail-fast: false`, so one cell cannot hide another.
+    reason. macOS coverage runs nightly in `macos.yml` on `macos-15-intel` instead,
+    and a manual dispatch may select `macos-latest` to exercise arm64. A failure on
+    a job that did get a runner is real. Every matrix carries `fail-fast: false`, so
+    one cell cannot hide another.
 
 ## Child DOX Index
 
